@@ -1,0 +1,26 @@
+using System.Collections.Generic;
+
+public class Msg
+{
+	public MsgType Type;
+
+	public PlayerState State;
+
+	public string Text;
+
+	public uint Weapon;
+
+	public float X;
+
+	public float Y;
+
+	public float Z;
+
+	public short Amount;
+
+	public int Id;
+
+	public List<PedRec> Peds;
+
+	public List<VehRec> Vehs;
+}

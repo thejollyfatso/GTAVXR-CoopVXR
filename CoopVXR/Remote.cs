@@ -1,0 +1,610 @@
+using System;
+using System.Collections.Generic;
+using GTA;
+using GTA.Math;
+using GTA.Native;
+
+public class Remote
+{
+	private class Snap
+	{
+		public int At;
+
+		public PlayerState S;
+	}
+
+	private const int RenderDelayMs = 100;
+
+	private const int MaxExtrapolateMs = 300;
+
+	private const int HealthBuffer = 5000;
+
+	private const float SnapFoot = 8f;
+
+	private readonly List<Snap> snaps = new List<Snap>();
+
+	private readonly string name;
+
+	private int ped;
+
+	private int pedModel;
+
+	private Blip blip;
+
+	private int veh;
+
+	private int vehModel;
+
+	private bool deadShown;
+
+	private bool jumpWas;
+
+	private int taskMode;
+
+	private int taskAt;
+
+	private uint weaponGiven;
+
+	private string appearance = "";
+
+	private Blip waypoint;
+
+	private float wpX;
+
+	private float wpY;
+
+	private PlayerState appearanceFrom;
+
+	public int VehicleHandle => veh;
+
+	public int VehicleId { get; private set; }
+
+	public bool InOwnVehicle
+	{
+		get
+		{
+			PlayerState latest = Latest;
+			if (latest != null && veh != 0 && latest.Has(16) && !latest.Has(32))
+			{
+				return latest.VehId == VehicleId;
+			}
+			return false;
+		}
+	}
+
+	public PlayerState Latest
+	{
+		get
+		{
+			if (snaps.Count != 0)
+			{
+				return snaps[snaps.Count - 1].S;
+			}
+			return null;
+		}
+	}
+
+	public Remote(string name)
+	{
+		this.name = (string.IsNullOrEmpty(name) ? "Co-op player" : name);
+	}
+
+	public void Push(PlayerState s, int now)
+	{
+		snaps.Add(new Snap
+		{
+			At = now,
+			S = s
+		});
+		while (snaps.Count > 30)
+		{
+			snaps.RemoveAt(0);
+		}
+	}
+
+	private void Sample(int t, out Vector3 pos, out Vector3 vel, out float heading, out Vector3 vpos, out Vector3 vrot, out Vector3 vvel)
+	{
+		Snap snap = snaps[snaps.Count - 1];
+		Snap snap2 = null;
+		for (int num = snaps.Count - 1; num >= 1; num--)
+		{
+			if (snaps[num - 1].At <= t)
+			{
+				snap = snaps[num - 1];
+				snap2 = snaps[num];
+				break;
+			}
+		}
+		if (snap2 == null || t >= snap2.At)
+		{
+			Snap snap3 = snaps[snaps.Count - 1];
+			float num2 = (float)Math.Min(Math.Max(t - snap3.At, 0), 300) / 1000f;
+			pos = P(snap3.S) + V(snap3.S) * num2;
+			vel = V(snap3.S);
+			heading = snap3.S.Heading;
+			vpos = VP(snap3.S) + VV(snap3.S) * num2;
+			vrot = VR(snap3.S);
+			vvel = VV(snap3.S);
+		}
+		else
+		{
+			float num3 = ((snap2.At == snap.At) ? 1f : ((float)(t - snap.At) / (float)(snap2.At - snap.At)));
+			pos = Vector3.Lerp(P(snap.S), P(snap2.S), num3);
+			vel = Vector3.Lerp(V(snap.S), V(snap2.S), num3);
+			heading = LerpAngle(snap.S.Heading, snap2.S.Heading, num3);
+			vpos = Vector3.Lerp(VP(snap.S), VP(snap2.S), num3);
+			vrot = new Vector3(LerpAngle(snap.S.VRx, snap2.S.VRx, num3), LerpAngle(snap.S.VRy, snap2.S.VRy, num3), LerpAngle(snap.S.VRz, snap2.S.VRz, num3));
+			vvel = Vector3.Lerp(VV(snap.S), VV(snap2.S), num3);
+		}
+	}
+
+	private static Vector3 P(PlayerState s)
+	{
+		return new Vector3(s.Px, s.Py, s.Pz);
+	}
+
+	private static Vector3 V(PlayerState s)
+	{
+		return new Vector3(s.Vx, s.Vy, s.Vz);
+	}
+
+	private static Vector3 VP(PlayerState s)
+	{
+		return new Vector3(s.VPx, s.VPy, s.VPz);
+	}
+
+	private static Vector3 VR(PlayerState s)
+	{
+		return new Vector3(s.VRx, s.VRy, s.VRz);
+	}
+
+	private static Vector3 VV(PlayerState s)
+	{
+		return new Vector3(s.VVx, s.VVy, s.VVz);
+	}
+
+	private static float LerpAngle(float a, float b, float k)
+	{
+		float num = ((b - a) % 360f + 540f) % 360f - 180f;
+		return a + num * k;
+	}
+
+	public void Update(int now, CoopSession session)
+	{
+		PlayerState latest = Latest;
+		if (latest == null)
+		{
+			return;
+		}
+		Sample(now - 100, out var pos, out var vel, out var heading, out var vpos, out var vrot, out var vvel);
+		if (ped != 0 && (!CoopUtil.Exists(ped) || pedModel != latest.Model))
+		{
+			DeletePed();
+		}
+		if (latest.Has(1))
+		{
+			if (ped != 0 && !deadShown)
+			{
+				if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, ped, false))
+				{
+					Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, ped, 0, 16);
+				}
+				Function.Call(Hash.SET_ENTITY_HEALTH, ped, 0, 0, 0);
+				deadShown = true;
+			}
+			return;
+		}
+		if (deadShown)
+		{
+			DeletePed();
+			deadShown = false;
+		}
+		UpdateWaypoint(latest);
+		if (ped == 0 && !SpawnPed(latest.Model, pos, heading))
+		{
+			return;
+		}
+		ApplyAppearance(latest);
+		ApplyWeapon(latest.Weapon);
+		CheckHits(session);
+		if (latest.Has(16))
+		{
+			if (latest.Has(32))
+			{
+				RideInLocal(latest);
+			}
+			else
+			{
+				DriveVehicle(latest, vpos, vrot, vvel);
+			}
+			return;
+		}
+		if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, ped, false))
+		{
+			Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, ped, 0, 16);
+			taskMode = 0;
+		}
+		MoveOnFoot(latest, pos, vel, heading, now);
+	}
+
+	private bool SpawnPed(int model, Vector3 at, float heading)
+	{
+		if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, model))
+		{
+			return false;
+		}
+		Function.Call(Hash.REQUEST_MODEL, model);
+		if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, model))
+		{
+			return false;
+		}
+		ped = Function.Call<int>(Hash.CREATE_PED, 4, model, at.X, at.Y, at.Z, heading, false, true);
+		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, model);
+		if (ped == 0)
+		{
+			return false;
+		}
+		CoopUtil.Puppets.Add(ped);
+		pedModel = model;
+		appearance = "";
+		appearanceFrom = null;
+		weaponGiven = 0u;
+		taskMode = 0;
+		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true);
+		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, ped, true);
+		Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, ped, 0, false);
+		Function.Call(Hash.SET_PED_CAN_RAGDOLL, ped, false);
+		Function.Call(Hash.SET_PED_SUFFERS_CRITICAL_HITS, ped, false);
+		Function.Call(Hash.SET_PED_DIES_WHEN_INJURED, ped, false);
+		Function.Call(Hash.SET_PED_CAN_BE_DRAGGED_OUT, ped, false);
+		Function.Call(Hash.SET_PED_KEEP_TASK, ped, true);
+		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, ped, 5000);
+		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
+		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, ped, CoopUtil.PeerGroup());
+		try
+		{
+			Entity entity = Entity.FromHandle(ped);
+			blip = entity.AddBlip();
+			Function.Call(Hash.SET_BLIP_COLOUR, blip.Handle, 3);
+			Function.Call(Hash.SHOW_HEADING_INDICATOR_ON_BLIP, blip.Handle, true);
+			blip.Name = name;
+		}
+		catch (Exception)
+		{
+		}
+		CoopUtil.Log("puppet created at " + CoopUtil.Fmt(at));
+		return true;
+	}
+
+	private void ApplyAppearance(PlayerState s)
+	{
+		if (s == appearanceFrom)
+		{
+			return;
+		}
+		appearanceFrom = s;
+		string text = "";
+		for (int i = 0; i < 12; i++)
+		{
+			text = text + s.Draw[i] + "." + s.Tex[i] + ",";
+		}
+		for (int j = 0; j < 3; j++)
+		{
+			text = text + s.PropIdx[j] + "." + s.PropTex[j] + ",";
+		}
+		if (text == appearance)
+		{
+			return;
+		}
+		appearance = text;
+		for (int k = 0; k < 12; k++)
+		{
+			Function.Call(Hash.SET_PED_COMPONENT_VARIATION, ped, k, (int)s.Draw[k], (int)s.Tex[k], 0);
+		}
+		for (int l = 0; l < 3; l++)
+		{
+			if (s.PropIdx[l] < 0)
+			{
+				Function.Call(Hash.CLEAR_PED_PROP, ped, l, 0);
+			}
+			else
+			{
+				Function.Call(Hash.SET_PED_PROP_INDEX, ped, l, (int)s.PropIdx[l], (int)s.PropTex[l], true, 0);
+			}
+		}
+	}
+
+	private void ApplyWeapon(uint weapon)
+	{
+		if (weapon != weaponGiven)
+		{
+			weaponGiven = weapon;
+			Function.Call(Hash.REQUEST_WEAPON_ASSET, weapon, 31, 0);
+			Function.Call(Hash.GIVE_WEAPON_TO_PED, ped, weapon, 9999, false, true);
+			Function.Call(Hash.SET_CURRENT_PED_WEAPON, ped, weapon, true);
+			taskMode = 0;
+		}
+	}
+
+	private void CheckHits(CoopSession session)
+	{
+		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
+		if (num >= 5000)
+		{
+			return;
+		}
+		int handle = Game.Player.Character.Handle;
+		int num2 = Math.Min(5000 - num, 400);
+		bool flag = !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE, ped);
+		if (flag && !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, handle, true))
+		{
+			flag = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, ped);
+			if (flag)
+			{
+				foreach (int puppet in CoopUtil.Puppets)
+				{
+					if (puppet != ped && Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, puppet, true))
+					{
+						flag = false;
+						break;
+					}
+				}
+			}
+		}
+		if (flag && num2 > 0)
+		{
+			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
+			session.Send(CoopSession.DamagePacket((short)num2, weapon));
+			CoopUtil.Log("the other player was hit for " + num2);
+		}
+		Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, ped);
+		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
+	}
+
+	private void UpdateWaypoint(PlayerState s)
+	{
+		if (!s.Has(128))
+		{
+			if (waypoint != null)
+			{
+				try
+				{
+					waypoint.Delete();
+				}
+				catch (Exception)
+				{
+				}
+				waypoint = null;
+			}
+		}
+		else
+		{
+			if (waypoint != null && Math.Abs(wpX - s.Wx) < 1f && Math.Abs(wpY - s.Wy) < 1f)
+			{
+				return;
+			}
+			if (waypoint != null)
+			{
+				try
+				{
+					waypoint.Delete();
+				}
+				catch (Exception)
+				{
+				}
+			}
+			wpX = s.Wx;
+			wpY = s.Wy;
+			try
+			{
+				waypoint = World.CreateBlip(new Vector3(wpX, wpY, 0f));
+				Function.Call(Hash.SET_BLIP_COLOUR, waypoint.Handle, 3);
+				waypoint.Name = name + "'s waypoint";
+			}
+			catch (Exception)
+			{
+				waypoint = null;
+			}
+		}
+	}
+
+	public void Shoot(uint weapon, Vector3 target)
+	{
+		if (ped != 0 && CoopUtil.Exists(ped))
+		{
+			ApplyWeapon(weapon);
+			CoopUtil.ShowShot(ped, weapon, target);
+		}
+	}
+
+	private void MoveOnFoot(PlayerState s, Vector3 pos, Vector3 vel, float heading, int now)
+	{
+		Vector3 vector = CoopUtil.Pos(ped);
+		Vector3 vector2 = pos - vector;
+		if (vector2.Length() > 8f)
+		{
+			Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, ped, pos.X, pos.Y, pos.Z, false, false, false);
+			Function.Call(Hash.SET_ENTITY_HEADING, ped, heading);
+			taskMode = 0;
+			return;
+		}
+		if (s.Has(2))
+		{
+			Function.Call(Hash.SET_PED_CAN_RAGDOLL, ped, true);
+			if (!Function.Call<bool>(Hash.IS_PED_RAGDOLL, ped))
+			{
+				Function.Call(Hash.SET_PED_TO_RAGDOLL, ped, 1000, 1000, 0, false, false, false);
+			}
+			Function.Call(Hash.RESET_PED_RAGDOLL_TIMER, ped);
+			taskMode = 0;
+			return;
+		}
+		Function.Call(Hash.SET_PED_CAN_RAGDOLL, ped, false);
+		bool flag = s.Has(4);
+		if (flag && !jumpWas)
+		{
+			Function.Call(Hash.TASK_JUMP, ped, true, false, false);
+			taskMode = 0;
+			taskAt = now + 600;
+		}
+		jumpWas = flag;
+		if (now < taskAt && taskMode == 0)
+		{
+			return;
+		}
+		float num = new Vector2(vel.X, vel.Y).Length();
+		bool flag2 = num > 0.3f;
+		Vector3 vector3 = new Vector3(s.Ax, s.Ay, s.Az);
+		Vector3 vector4 = pos + new Vector3(vel.X, vel.Y, 0f) * 1f;
+		float num2 = ((num < 2.5f) ? 1f : ((num < 5.5f) ? 2f : 3f));
+		int num3 = ((!s.Has(8)) ? ((!flag2) ? 1 : 2) : (flag2 ? 4 : 3));
+		if (num3 != taskMode || now >= taskAt)
+		{
+			taskMode = num3;
+			taskAt = now + ((num3 == 1) ? 1000 : 300);
+			switch (num3)
+			{
+			case 1:
+				Function.Call(Hash.CLEAR_PED_TASKS, ped);
+				break;
+			case 2:
+				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, ped, vector4.X, vector4.Y, vector4.Z, num2, -1, heading, 0f);
+				break;
+			case 3:
+				Function.Call(Hash.TASK_AIM_GUN_AT_COORD, ped, vector3.X, vector3.Y, vector3.Z, -1, false, false);
+				break;
+			case 4:
+				Function.Call(Hash.TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD, ped, vector4.X, vector4.Y, vector4.Z, vector3.X, vector3.Y, vector3.Z, num2, false, 0.5f, 4f, true, 0, false, CoopUtil.Joaat("FIRING_PATTERN_FULL_AUTO"));
+				break;
+			}
+		}
+		if (flag2 || vector2.Length() > 0.5f)
+		{
+			Vector3 vector5 = new Vector3(vel.X + vector2.X * 2f, vel.Y + vector2.Y * 2f, Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, ped).Z);
+			Function.Call(Hash.SET_ENTITY_VELOCITY, ped, vector5.X, vector5.Y, vector5.Z);
+		}
+		if (num3 == 1)
+		{
+			float a = Function.Call<float>(Hash.GET_ENTITY_HEADING, ped);
+			Function.Call(Hash.SET_ENTITY_HEADING, ped, LerpAngle(a, heading, 0.2f));
+		}
+	}
+
+	private void DriveVehicle(PlayerState s, Vector3 vpos, Vector3 vrot, Vector3 vvel)
+	{
+		if (veh != 0 && (!CoopUtil.Exists(veh) || VehicleId != s.VehId || vehModel != s.VehModel))
+		{
+			ReleaseVehicle();
+		}
+		if (veh == 0)
+		{
+			if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, s.VehModel))
+			{
+				return;
+			}
+			Function.Call(Hash.REQUEST_MODEL, s.VehModel);
+			if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, s.VehModel))
+			{
+				return;
+			}
+			veh = Function.Call<int>(Hash.CREATE_VEHICLE, s.VehModel, vpos.X, vpos.Y, vpos.Z, vrot.Z, false, true, false);
+			Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, s.VehModel);
+			if (veh == 0)
+			{
+				return;
+			}
+			CoopUtil.Puppets.Add(veh);
+			vehModel = s.VehModel;
+			VehicleId = s.VehId;
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
+			Function.Call(Hash.SET_VEHICLE_COLOURS, veh, (int)s.Prim, (int)s.Sec);
+			Function.Call(Hash.SET_VEHICLE_DOORS_LOCKED, veh, 1);
+			Function.Call(Hash.SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, veh, true);
+			CoopUtil.Log("vehicle copy created: model " + s.VehModel);
+		}
+		int seat = s.Seat;
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false) != ped)
+		{
+			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, seat);
+			taskMode = 0;
+		}
+		CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
+		bool flag = (s.VFlags & 1) != 0;
+		if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
+		{
+			Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, flag, true, true);
+		}
+		bool flag2 = (s.VFlags & 2) != 0;
+		if (flag2 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, veh))
+		{
+			Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag2);
+		}
+	}
+
+	private void RideInLocal(PlayerState s)
+	{
+		int vehId = s.VehId;
+		if (CoopUtil.Exists(vehId) && Function.Call<bool>(Hash.IS_ENTITY_A_VEHICLE, vehId) && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, (int)s.Seat, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehId, (int)s.Seat, false))
+		{
+			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, vehId, (int)s.Seat);
+			taskMode = 0;
+		}
+	}
+
+	private void ReleaseVehicle()
+	{
+		CoopUtil.Puppets.Remove(veh);
+		if (veh != 0 && CoopUtil.Exists(veh))
+		{
+			Entity entity = Entity.FromHandle(veh);
+			if (entity != null)
+			{
+				entity.MarkAsNoLongerNeeded();
+			}
+		}
+		veh = 0;
+		VehicleId = 0;
+	}
+
+	private void DeletePed()
+	{
+		if (blip != null)
+		{
+			try
+			{
+				blip.Delete();
+			}
+			catch (Exception)
+			{
+			}
+			blip = null;
+		}
+		CoopUtil.Puppets.Remove(ped);
+		CoopUtil.DeleteEntity(ped);
+		ped = 0;
+		taskMode = 0;
+	}
+
+	public void Delete()
+	{
+		DeletePed();
+		if (waypoint != null)
+		{
+			try
+			{
+				waypoint.Delete();
+			}
+			catch (Exception)
+			{
+			}
+			waypoint = null;
+		}
+		CoopUtil.Puppets.Remove(veh);
+		if (veh != 0)
+		{
+			CoopUtil.DeleteEntity(veh);
+		}
+		veh = 0;
+		VehicleId = 0;
+	}
+}
