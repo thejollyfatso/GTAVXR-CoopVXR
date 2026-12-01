@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0";
+	public const string Version = "v0.1";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0, contacts " + text);
+		CoopUtil.Log("loaded v0.1, contacts " + text);
 	}
 
 	private string Request(int kind)
