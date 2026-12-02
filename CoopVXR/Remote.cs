@@ -330,36 +330,23 @@ public class Remote
 	private void CheckHits(CoopSession session)
 	{
 		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
-		if (num >= 5000)
+		if (num < 5000)
 		{
-			return;
-		}
-		int handle = Game.Player.Character.Handle;
-		int num2 = Math.Min(5000 - num, 400);
-		bool flag = !CoopUtil.HitByVehicle(ped);
-		if (flag && !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, handle, true))
-		{
-			flag = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, ped);
-			if (flag)
+			int handle = Game.Player.Character.Handle;
+			int num2 = Math.Min(5000 - num, 400);
+			if (CoopUtil.CountsAsHit(ped, out var why) && num2 > 0)
 			{
-				foreach (int puppet in CoopUtil.Puppets)
-				{
-					if (puppet != ped && Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, puppet, true))
-					{
-						flag = false;
-						break;
-					}
-				}
+				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
+				session.Send(CoopSession.DamagePacket((short)num2, weapon));
+				CoopUtil.Log("the other player was hit for " + num2 + " (" + why + ")");
 			}
+			else
+			{
+				CoopUtil.Log("the other player's puppet lost " + num2 + " health here, not passed on (" + why + ")");
+			}
+			CoopUtil.ClearHits(ped);
+			Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 		}
-		if (flag && num2 > 0)
-		{
-			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
-			session.Send(CoopSession.DamagePacket((short)num2, weapon));
-			CoopUtil.Log("the other player was hit for " + num2);
-		}
-		CoopUtil.ClearHits(ped);
-		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 	}
 
 	private void UpdateWaypoint(PlayerState s)

@@ -27,6 +27,8 @@ public static class CoopUtil
 
 	private static readonly int Rammed = Joaat("WEAPON_RAMMED_BY_CAR");
 
+	private static readonly int Fall = Joaat("WEAPON_FALL");
+
 	private static readonly int[] TyreIds = new int[8] { 0, 1, 2, 3, 4, 5, 45, 47 };
 
 	private static readonly Dictionary<int, Vector3[]> dentPoints = new Dictionary<int, Vector3[]>();
@@ -291,6 +293,36 @@ public static class CoopUtil
 		if (!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, RunOver, 0))
 		{
 			return Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, Rammed, 0);
+		}
+		return true;
+	}
+
+	public static bool CountsAsHit(int ped, out string why)
+	{
+		int handle = Game.Player.Character.Handle;
+		bool flag = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, handle, true);
+		bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, 0, 2);
+		why = "byMe=" + flag + " weapon=" + flag2;
+		if (HitByVehicle(ped))
+		{
+			why += " vehicle";
+			return false;
+		}
+		if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, Fall, 0))
+		{
+			why += " fall";
+			return false;
+		}
+		if (!flag)
+		{
+			foreach (int puppet in Puppets)
+			{
+				if (puppet != ped && Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, puppet, true))
+				{
+					why += " by-their-puppet";
+					return false;
+				}
+			}
 		}
 		return true;
 	}

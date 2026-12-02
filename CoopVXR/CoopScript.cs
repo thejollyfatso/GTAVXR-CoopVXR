@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.5";
+	public const string Version = "v0.6";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.5, contacts " + text);
+		CoopUtil.Log("loaded v0.6, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -409,9 +409,21 @@ public class CoopScript : Script
 		if (flag)
 		{
 			OutputArgument outputArgument = new OutputArgument();
-			Vector3 vector = (Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument) ? outputArgument.GetResult<Vector3>() : AimPoint());
+			Vector3 position = (Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument) ? outputArgument.GetResult<Vector3>() : AimPoint());
 			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
-			session.Send(CoopSession.ShotPacket(weapon, vector.X, vector.Y, vector.Z));
+			session.Send(CoopSession.ShotPacket(weapon, position.X, position.Y, position.Z));
+			foreach (int puppet in CoopUtil.Puppets)
+			{
+				if (Function.Call<bool>(Hash.IS_ENTITY_A_PED, puppet))
+				{
+					float num = CoopUtil.Pos(puppet).DistanceTo(position);
+					if (!(num > 1.5f))
+					{
+						CoopUtil.Log("shot landed " + num.ToString("0.0") + " m from a shared ped (its health here " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, puppet) + ")");
+						break;
+					}
+				}
+			}
 		}
 		wasShooting = flag;
 		if (now >= nextSend)

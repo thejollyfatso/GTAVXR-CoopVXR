@@ -273,7 +273,7 @@ public class WorldSync
 			}
 			int handle = Game.Player.Character.Handle;
 			int num2 = Math.Min(5000 - num, 400);
-			if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true) && !CoopUtil.HitByVehicle(Handle))
+			if (CoopUtil.CountsAsHit(Handle, out var why))
 			{
 				uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
 				OutputArgument outputArgument = new OutputArgument();
@@ -282,7 +282,11 @@ public class WorldSync
 					num2 = 1000;
 				}
 				session.Send(CoopSession.EntityDamagePacket(id, (short)num2, num3));
-				CoopUtil.Log("hit one of their NPCs (" + id + ") for " + num2);
+				CoopUtil.Log("hit one of their NPCs (" + id + ") for " + num2 + " (" + why + ")");
+			}
+			else
+			{
+				CoopUtil.Log("one of their NPCs lost " + num2 + " health here, not passed on (" + why + ")");
 			}
 			CoopUtil.ClearHits(Handle);
 			Function.Call(Hash.CLEAR_PED_LAST_DAMAGE_BONE, Handle);
