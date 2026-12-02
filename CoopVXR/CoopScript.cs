@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.2";
+	public const string Version = "v0.4";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.2, contacts " + text);
+		CoopUtil.Log("loaded v0.4, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -135,12 +135,26 @@ public class CoopScript : Script
 
 	private void DropRemote()
 	{
-		if (remote != null)
+		try
 		{
-			remote.Delete();
-			remote = null;
+			if (remote != null)
+			{
+				remote.Delete();
+			}
 		}
-		world.Clear();
+		catch (Exception ex)
+		{
+			CoopUtil.Log("remove puppet error: " + ex.Message);
+		}
+		remote = null;
+		try
+		{
+			world.Clear();
+		}
+		catch (Exception ex2)
+		{
+			CoopUtil.Log("world clear error: " + ex2.Message);
+		}
 		tethered = false;
 	}
 
@@ -524,6 +538,7 @@ public class CoopScript : Script
 						b2 |= 2;
 					}
 					playerState.VFlags = b2;
+					playerState.Dmg = CoopUtil.ReadDamage(num2);
 				}
 			}
 		}
@@ -533,12 +548,14 @@ public class CoopScript : Script
 
 	private void OnAborted(object sender, EventArgs e)
 	{
+		CoopUtil.Log("script stopping (game closing or scripts reloading)");
 		try
 		{
 			EndSession();
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			CoopUtil.Log("end session error: " + ex);
 		}
 		try
 		{
@@ -605,6 +622,7 @@ public class CoopScript : Script
 		int num = PhoneMovie();
 		if (num == 0 || !Function.Call<bool>(Hash.HAS_SCALEFORM_MOVIE_LOADED, num))
 		{
+			movieHandle = 0;
 			return;
 		}
 		if (Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashAppContacts) > 0)

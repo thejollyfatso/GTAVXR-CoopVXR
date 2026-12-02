@@ -36,7 +36,9 @@ public class VehRec
 
 	public byte Flags;
 
-	public const int Size = 47;
+	public VehDamage Dmg = new VehDamage();
+
+	public const int Size = 62;
 
 	public void Write(BinaryWriter w)
 	{
@@ -54,6 +56,7 @@ public class VehRec
 		w.Write(Prim);
 		w.Write(Sec);
 		w.Write(Flags);
+		Dmg.Write(w);
 	}
 
 	public static VehRec Read(BinaryReader r)
@@ -73,7 +76,8 @@ public class VehRec
 			Vz = r.ReadSingle(),
 			Prim = r.ReadByte(),
 			Sec = r.ReadByte(),
-			Flags = r.ReadByte()
+			Flags = r.ReadByte(),
+			Dmg = VehDamage.Read(r)
 		};
 	}
 }

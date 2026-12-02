@@ -31,6 +31,8 @@ public class Remote
 
 	private int blip;
 
+	private int dentAt;
+
 	private int veh;
 
 	private int vehModel;
@@ -330,7 +332,7 @@ public class Remote
 		}
 		int handle = Game.Player.Character.Handle;
 		int num2 = Math.Min(5000 - num, 400);
-		bool flag = !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE, ped);
+		bool flag = !CoopUtil.HitByVehicle(ped);
 		if (flag && !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, handle, true))
 		{
 			flag = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, ped);
@@ -352,7 +354,7 @@ public class Remote
 			session.Send(CoopSession.DamagePacket((short)num2, weapon));
 			CoopUtil.Log("the other player was hit for " + num2);
 		}
-		Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, ped);
+		CoopUtil.ClearHits(ped);
 		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 	}
 
@@ -494,6 +496,7 @@ public class Remote
 			taskMode = 0;
 		}
 		CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
+		CoopUtil.ApplyDamage(veh, s.Dmg, ref dentAt);
 		bool flag = (s.VFlags & 1) != 0;
 		if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
 		{
@@ -529,9 +532,18 @@ public class Remote
 
 	private void DeletePed()
 	{
-		CoopUtil.RemoveBlip(ref blip);
-		CoopUtil.Puppets.Remove(ped);
-		CoopUtil.DeleteEntity(ped);
+		int num = ped;
+		ped = 0;
+		CoopUtil.Puppets.Remove(num);
+		try
+		{
+			CoopUtil.RemoveBlip(ref blip);
+		}
+		catch (Exception)
+		{
+			blip = 0;
+		}
+		CoopUtil.DeleteEntity(num);
 		ped = 0;
 		taskMode = 0;
 	}

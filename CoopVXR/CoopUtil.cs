@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using GTA;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
@@ -10,7 +11,21 @@ public static class CoopUtil
 {
 	public static readonly HashSet<int> Puppets = new HashSet<int>();
 
+	private static string lastLine;
+
+	private static int lastLineAt;
+
+	private static int repeats;
+
 	private static int peerGroup;
+
+	private static readonly int RunOver = Joaat("WEAPON_RUN_OVER_BY_CAR");
+
+	private static readonly int Rammed = Joaat("WEAPON_RAMMED_BY_CAR");
+
+	private static readonly int[] TyreIds = new int[8] { 0, 1, 2, 3, 4, 5, 45, 47 };
+
+	private static readonly Dictionary<int, Vector3[]> dentPoints = new Dictionary<int, Vector3[]>();
 
 	private const int NearbyMax = 64;
 
@@ -57,6 +72,25 @@ public static class CoopUtil
 		{
 			return;
 		}
+		int tickCount = Environment.TickCount;
+		if (s == lastLine && tickCount - lastLineAt < 10000)
+		{
+			repeats++;
+			return;
+		}
+		if (repeats > 0)
+		{
+			string s2 = "  (previous line repeated " + repeats + " more times)";
+			repeats = 0;
+			Write(s2);
+		}
+		lastLine = s;
+		lastLineAt = tickCount;
+		Write(s);
+	}
+
+	private static void Write(string s)
+	{
 		try
 		{
 			FileInfo fileInfo = new FileInfo(CoopSettings.LogPath);
@@ -149,13 +183,33 @@ public static class CoopUtil
 		return (int)(num + (num << 15));
 	}
 
+	private static void CallWithHandlePtr(Hash native, int handle)
+	{
+		IntPtr intPtr = Marshal.AllocHGlobal(8);
+		try
+		{
+			Marshal.WriteInt64(intPtr, 0, handle);
+			Function.Call(native, intPtr);
+		}
+		finally
+		{
+			Marshal.FreeHGlobal(intPtr);
+		}
+	}
+
 	public static void DeleteEntity(int h)
 	{
 		if (Exists(h))
 		{
 			Function.Call(Hash.FREEZE_ENTITY_POSITION, h, false);
-			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, true, true);
-			Function.Call(Hash.DELETE_ENTITY, new OutputArgument(h));
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, false, true);
+			CallWithHandlePtr(Hash.DELETE_ENTITY, h);
+			if (Exists(h))
+			{
+				Function.Call(Hash.SET_ENTITY_VISIBLE, h, false, false);
+				Function.Call(Hash.SET_ENTITY_COLLISION, h, false, false);
+				CallWithHandlePtr(Hash.SET_ENTITY_AS_NO_LONGER_NEEDED, h);
+			}
 		}
 	}
 
@@ -163,7 +217,140 @@ public static class CoopUtil
 	{
 		if (Exists(h))
 		{
-			Function.Call(Hash.SET_ENTITY_AS_NO_LONGER_NEEDED, new OutputArgument(h));
+			CallWithHandlePtr(Hash.SET_ENTITY_AS_NO_LONGER_NEEDED, h);
+		}
+	}
+
+	public static bool HitByVehicle(int ped)
+	{
+		if (!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, RunOver, 0))
+		{
+			return Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, Rammed, 0);
+		}
+		return true;
+	}
+
+	public static void ClearHits(int ped)
+	{
+		Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, ped);
+		Function.Call(Hash.CLEAR_ENTITY_LAST_WEAPON_DAMAGE, ped);
+	}
+
+	private static Vector3[] DentPoints(int veh)
+	{
+		int num = Function.Call<int>(Hash.GET_ENTITY_MODEL, veh);
+		if (dentPoints.TryGetValue(num, out var value))
+		{
+			return value;
+		}
+		OutputArgument outputArgument = new OutputArgument();
+		OutputArgument outputArgument2 = new OutputArgument();
+		Function.Call(Hash.GET_MODEL_DIMENSIONS, num, outputArgument, outputArgument2);
+		Vector3 result = outputArgument.GetResult<Vector3>();
+		Vector3 result2 = outputArgument2.GetResult<Vector3>();
+		float x = result.X * 0.9f;
+		float x2 = result2.X * 0.9f;
+		float y = result.Y * 0.9f;
+		float y2 = result2.Y * 0.9f;
+		float z = (result.Z + result2.Z) * 0.5f;
+		value = new Vector3[8]
+		{
+			new Vector3(0f, y2, z),
+			new Vector3(0f, y, z),
+			new Vector3(x, 0f, z),
+			new Vector3(x2, 0f, z),
+			new Vector3(x, y2, z),
+			new Vector3(x2, y2, z),
+			new Vector3(x, y, z),
+			new Vector3(x2, y, z)
+		};
+		dentPoints[num] = value;
+		return value;
+	}
+
+	private static int DentCm(int veh, Vector3 p)
+	{
+		return Math.Min(255, (int)(Function.Call<Vector3>(Hash.GET_VEHICLE_DEFORMATION_AT_POS, veh, p.X, p.Y, p.Z).Length() * 100f));
+	}
+
+	public static VehDamage ReadDamage(int veh)
+	{
+		VehDamage vehDamage = new VehDamage();
+		vehDamage.Engine = (short)Math.Max(-4000f, Math.Min(1000f, Function.Call<float>(Hash.GET_VEHICLE_ENGINE_HEALTH, veh)));
+		vehDamage.Body = (short)Math.Max(0f, Math.Min(1000f, Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, veh)));
+		for (int i = 0; i < 8; i++)
+		{
+			if (Function.Call<bool>(Hash.IS_VEHICLE_TYRE_BURST, veh, TyreIds[i], false))
+			{
+				vehDamage.Tyres |= (byte)(1 << i);
+			}
+			if (!Function.Call<bool>(Hash.IS_VEHICLE_WINDOW_INTACT, veh, i))
+			{
+				vehDamage.Windows |= (byte)(1 << i);
+			}
+			if (Function.Call<bool>(Hash.IS_VEHICLE_DOOR_DAMAGED, veh, i))
+			{
+				vehDamage.Doors |= (byte)(1 << i);
+			}
+		}
+		Vector3[] array = DentPoints(veh);
+		for (int j = 0; j < 8; j++)
+		{
+			vehDamage.Dents[j] = (byte)DentCm(veh, array[j]);
+		}
+		return vehDamage;
+	}
+
+	public static void ApplyDamage(int veh, VehDamage d, ref int dentAt)
+	{
+		if (d == null || veh == 0)
+		{
+			return;
+		}
+		int gameTime = Game.GameTime;
+		if (gameTime < dentAt)
+		{
+			return;
+		}
+		dentAt = gameTime + 300;
+		float num = Function.Call<float>(Hash.GET_VEHICLE_ENGINE_HEALTH, veh);
+		float num2 = Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, veh);
+		if (d.Engine >= 1000 && d.Body >= 1000 && d.Tyres == 0 && d.Windows == 0 && d.Doors == 0 && (num < 990f || num2 < 990f))
+		{
+			Function.Call(Hash.SET_VEHICLE_FIXED, veh);
+			return;
+		}
+		if ((float)d.Engine < num - 5f)
+		{
+			Function.Call(Hash.SET_VEHICLE_ENGINE_HEALTH, veh, (float)d.Engine);
+		}
+		if ((float)d.Body < num2 - 5f)
+		{
+			Function.Call(Hash.SET_VEHICLE_BODY_HEALTH, veh, (float)d.Body);
+		}
+		for (int i = 0; i < 8; i++)
+		{
+			if ((d.Tyres & (1 << i)) != 0 && !Function.Call<bool>(Hash.IS_VEHICLE_TYRE_BURST, veh, TyreIds[i], false))
+			{
+				Function.Call(Hash.SET_VEHICLE_TYRE_BURST, veh, TyreIds[i], true, 1000f);
+			}
+			if ((d.Windows & (1 << i)) != 0 && Function.Call<bool>(Hash.IS_VEHICLE_WINDOW_INTACT, veh, i))
+			{
+				Function.Call(Hash.SMASH_VEHICLE_WINDOW, veh, i);
+			}
+			if ((d.Doors & (1 << i)) != 0 && !Function.Call<bool>(Hash.IS_VEHICLE_DOOR_DAMAGED, veh, i))
+			{
+				Function.Call(Hash.SET_VEHICLE_DOOR_BROKEN, veh, i, true);
+			}
+		}
+		Vector3[] array = DentPoints(veh);
+		for (int j = 0; j < 8; j++)
+		{
+			int num3 = d.Dents[j] - DentCm(veh, array[j]);
+			if (num3 >= 5)
+			{
+				Function.Call(Hash.SET_VEHICLE_DAMAGE, veh, array[j].X, array[j].Y, array[j].Z, Math.Min(1000f, (float)num3 * 10f), 0.6f, true);
+			}
 		}
 	}
 
@@ -176,11 +363,12 @@ public static class CoopUtil
 
 	public static void RemoveBlip(ref int blip)
 	{
-		if (blip != 0 && Function.Call<bool>(Hash.DOES_BLIP_EXIST, blip))
-		{
-			Function.Call(Hash.REMOVE_BLIP, new OutputArgument(blip));
-		}
+		int num = blip;
 		blip = 0;
+		if (num != 0 && Function.Call<bool>(Hash.DOES_BLIP_EXIST, num))
+		{
+			CallWithHandlePtr(Hash.REMOVE_BLIP, num);
+		}
 	}
 
 	public static List<int> NearbyPeds(int ped)

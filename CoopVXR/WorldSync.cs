@@ -18,16 +18,19 @@ public class WorldSync
 
 		private bool exploded;
 
-		public void Update()
+		private int dentAt;
+
+		public void Update(int now)
 		{
 			VehRec rec = Rec;
 			if (Handle != 0 && (!CoopUtil.Exists(Handle) || model != rec.Model))
 			{
 				Delete();
 			}
-			Vector3 pos = new Vector3(rec.Px, rec.Py, rec.Pz);
 			Vector3 rot = new Vector3(rec.Rx, rec.Ry, rec.Rz);
-			Vector3 vel = new Vector3(rec.Vx, rec.Vy, rec.Vz);
+			Vector3 vector = new Vector3(rec.Vx, rec.Vy, rec.Vz);
+			float num = (float)Math.Min(Math.Max(now - Seen, 0), 300) / 1000f;
+			Vector3 pos = new Vector3(rec.Px, rec.Py, rec.Pz) + vector * num;
 			if (Handle == 0)
 			{
 				if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
@@ -64,7 +67,8 @@ public class WorldSync
 			int handle = Game.Player.Character.Handle;
 			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, Handle, -1, false) != handle)
 			{
-				CoopUtil.FollowVehicle(Handle, pos, rot, vel);
+				CoopUtil.FollowVehicle(Handle, pos, rot, vector);
+				CoopUtil.ApplyDamage(Handle, rec.Dmg, ref dentAt);
 				bool flag = (rec.Flags & 2) != 0;
 				if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, Handle))
 				{
@@ -82,17 +86,18 @@ public class WorldSync
 		{
 			if (Handle != 0)
 			{
-				CoopUtil.Puppets.Remove(Handle);
-				int handle = Game.Player.Character.Handle;
-				if (CoopUtil.Exists(Handle) && Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, handle, Handle, false))
+				int handle = Handle;
+				Handle = 0;
+				CoopUtil.Puppets.Remove(handle);
+				int handle2 = Game.Player.Character.Handle;
+				if (CoopUtil.Exists(handle) && Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, handle2, handle, false))
 				{
-					CoopUtil.Release(Handle);
+					CoopUtil.Release(handle);
 				}
 				else
 				{
-					CoopUtil.DeleteEntity(Handle);
+					CoopUtil.DeleteEntity(handle);
 				}
-				Handle = 0;
 			}
 		}
 	}
@@ -117,15 +122,16 @@ public class WorldSync
 
 		private string look = "";
 
-		public void Update(int id, WorldSync world, Remote remote, CoopSession session)
+		public void Update(int id, WorldSync world, Remote remote, CoopSession session, int now)
 		{
 			PedRec rec = Rec;
 			if (Handle != 0 && (!CoopUtil.Exists(Handle) || model != rec.Model))
 			{
 				Delete();
 			}
-			Vector3 vector = new Vector3(rec.Px, rec.Py, rec.Pz);
-			Vector3 vector2 = new Vector3(rec.Vx, rec.Vy, rec.Vz);
+			Vector3 vector = new Vector3(rec.Vx, rec.Vy, rec.Vz);
+			float num = (float)Math.Min(Math.Max(now - Seen, 0), 300) / 1000f;
+			Vector3 vector2 = new Vector3(rec.Px, rec.Py, rec.Pz) + vector * num;
 			bool flag = (rec.Flags & 1) != 0;
 			if (Handle == 0)
 			{
@@ -138,7 +144,7 @@ public class WorldSync
 				{
 					return;
 				}
-				Handle = Function.Call<int>(Hash.CREATE_PED, 4, rec.Model, vector.X, vector.Y, vector.Z, rec.Heading, false, true);
+				Handle = Function.Call<int>(Hash.CREATE_PED, 4, rec.Model, vector2.X, vector2.Y, vector2.Z, rec.Heading, false, true);
 				Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, rec.Model);
 				if (Handle == 0)
 				{
@@ -195,12 +201,12 @@ public class WorldSync
 			CheckHits(id, session);
 			if ((rec.Flags & 2) != 0)
 			{
-				int num = world.VehicleFor(rec, remote);
-				if (num != 0 && CoopUtil.Exists(num))
+				int num2 = world.VehicleFor(rec, remote);
+				if (num2 != 0 && CoopUtil.Exists(num2))
 				{
-					if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num, (int)rec.Seat, false) != Handle && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num, (int)rec.Seat, false))
+					if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num2, (int)rec.Seat, false) != Handle && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))
 					{
-						Function.Call(Hash.SET_PED_INTO_VEHICLE, Handle, num, (int)rec.Seat);
+						Function.Call(Hash.SET_PED_INTO_VEHICLE, Handle, num2, (int)rec.Seat);
 					}
 					return;
 				}
@@ -210,22 +216,21 @@ public class WorldSync
 				Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, Handle, 0, 16);
 			}
 			Vector3 vector3 = CoopUtil.Pos(Handle);
-			Vector3 vector4 = vector - vector3;
+			Vector3 vector4 = vector2 - vector3;
 			if (vector4.Length() > 6f)
 			{
-				Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, Handle, vector.X, vector.Y, vector.Z, false, false, false);
+				Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, Handle, vector2.X, vector2.Y, vector2.Z, false, false, false);
 				Function.Call(Hash.SET_ENTITY_HEADING, Handle, rec.Heading);
 				return;
 			}
-			float num2 = new Vector2(vector2.X, vector2.Y).Length();
-			bool flag2 = num2 > 0.3f;
-			int gameTime = Game.GameTime;
-			if (flag2 && (gameTime >= taskAt || !moving))
+			float num3 = new Vector2(vector.X, vector.Y).Length();
+			bool flag2 = num3 > 0.3f;
+			if (flag2 && (now >= taskAt || !moving))
 			{
-				Vector3 vector5 = vector + new Vector3(vector2.X, vector2.Y, 0f);
-				float num3 = ((num2 < 2.5f) ? 1f : ((num2 < 5.5f) ? 2f : 3f));
-				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector5.X, vector5.Y, vector5.Z, num3, -1, rec.Heading, 0f);
-				taskAt = gameTime + 300;
+				Vector3 vector5 = vector2 + new Vector3(vector.X, vector.Y, 0f);
+				float num4 = ((num3 < 2.5f) ? 1f : ((num3 < 5.5f) ? 2f : 3f));
+				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector5.X, vector5.Y, vector5.Z, num4, -1, rec.Heading, 0f);
+				taskAt = now + 300;
 			}
 			else if (!flag2 && moving)
 			{
@@ -235,7 +240,7 @@ public class WorldSync
 			if (flag2 || vector4.Length() > 0.5f)
 			{
 				float z = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, Handle).Z;
-				Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vector2.X + vector4.X * 2f, vector2.Y + vector4.Y * 2f, z);
+				Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vector.X + vector4.X * 2f, vector.Y + vector4.Y * 2f, z);
 			}
 			else
 			{
@@ -250,12 +255,12 @@ public class WorldSync
 			{
 				int handle = Game.Player.Character.Handle;
 				int num2 = Math.Min(5000 - num, 400);
-				if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true) && !Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_VEHICLE, Handle))
+				if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true) && !CoopUtil.HitByVehicle(Handle))
 				{
 					uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
 					session.Send(CoopSession.EntityDamagePacket(id, (short)num2, num3));
 				}
-				Function.Call(Hash.CLEAR_ENTITY_LAST_DAMAGE_ENTITY, Handle);
+				CoopUtil.ClearHits(Handle);
 				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
 			}
 		}
@@ -272,9 +277,10 @@ public class WorldSync
 		{
 			if (Handle != 0)
 			{
-				CoopUtil.Puppets.Remove(Handle);
-				CoopUtil.DeleteEntity(Handle);
+				int handle = Handle;
 				Handle = 0;
+				CoopUtil.Puppets.Remove(handle);
+				CoopUtil.DeleteEntity(handle);
 			}
 		}
 	}
@@ -284,6 +290,8 @@ public class WorldSync
 	private const int StaleMs = 1500;
 
 	private const int SuppressEveryMs = 500;
+
+	private const int MaxCenters = 16;
 
 	private const int HealthBuffer = 5000;
 
@@ -349,29 +357,35 @@ public class WorldSync
 		int max2 = (int)CoopSettings.Num("MaxVehicles", 30f);
 		List<int> list = new List<int>();
 		List<int> list2 = new List<int>();
-		int[] array = new int[2] { handle, remote.PedHandle };
-		foreach (int num4 in array)
+		List<int> list3 = new List<int> { handle, remote.PedHandle };
+		float num4 = Radius * Radius;
+		for (int j = 0; j < list3.Count && j < 16; j++)
 		{
-			if (!CoopUtil.Exists(num4))
+			int num5 = list3[j];
+			if (!CoopUtil.Exists(num5))
 			{
 				continue;
 			}
-			foreach (int item in CoopUtil.NearbyVehicles(num4))
+			foreach (int item in CoopUtil.NearbyVehicles(num5))
 			{
 				if (!list.Contains(item))
 				{
 					list.Add(item);
 				}
 			}
-			foreach (int item2 in CoopUtil.NearbyPeds(num4))
+			foreach (int item2 in CoopUtil.NearbyPeds(num5))
 			{
 				if (!list2.Contains(item2))
 				{
 					list2.Add(item2);
+					if (list3.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num4)
+					{
+						list3.Add(item2);
+					}
 				}
 			}
 		}
-		List<VehRec> list3 = new List<VehRec>();
+		List<VehRec> list4 = new List<VehRec>();
 		HashSet<int> hashSet = new HashSet<int>();
 		foreach (int item3 in Nearest(list, vector, max2))
 		{
@@ -379,19 +393,19 @@ public class WorldSync
 			{
 				continue;
 			}
-			list3.Add(VehRecord(item3));
+			list4.Add(VehRecord(item3));
 			hashSet.Add(item3);
-			int num5 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item3);
-			for (int k = -1; k < num5; k++)
+			int num6 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item3);
+			for (int k = -1; k < num6; k++)
 			{
-				int num6 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item3, k, false);
-				if (num6 != 0 && !list2.Contains(num6))
+				int num7 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item3, k, false);
+				if (num7 != 0 && !list2.Contains(num7))
 				{
-					list2.Add(num6);
+					list2.Add(num7);
 				}
 			}
 		}
-		List<PedRec> list4 = new List<PedRec>();
+		List<PedRec> list5 = new List<PedRec>();
 		foreach (int item4 in Nearest(list2, vector, max))
 		{
 			if (item4 != handle && !CoopUtil.Puppets.Contains(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4) && (isHost || JoinerOwnsPed(item4)))
@@ -399,12 +413,12 @@ public class WorldSync
 				PedRec pedRec = PedRecord(item4, num3, remote, hashSet);
 				if (pedRec != null)
 				{
-					list4.Add(pedRec);
+					list5.Add(pedRec);
 					sentPeds.Add(item4);
 				}
 			}
 		}
-		foreach (byte[] item5 in CoopSession.EntityPackets(list4, list3))
+		foreach (byte[] item5 in CoopSession.EntityPackets(list5, list4))
 		{
 			session.Send(item5);
 		}
@@ -514,6 +528,7 @@ public class WorldSync
 			b |= 4;
 		}
 		obj.Flags = b;
+		obj.Dmg = CoopUtil.ReadDamage(h);
 		return obj;
 	}
 
@@ -596,17 +611,26 @@ public class WorldSync
 		{
 			if (now - veh.Value.Seen > 1500)
 			{
-				veh.Value.Delete();
 				list.Add(veh.Key);
-				continue;
+				try
+				{
+					veh.Value.Delete();
+				}
+				catch (Exception ex)
+				{
+					CoopUtil.Log("vehicle puppet delete error: " + ex.Message);
+				}
 			}
-			try
+			else
 			{
-				veh.Value.Update();
-			}
-			catch (Exception ex)
-			{
-				CoopUtil.Log("vehicle puppet error: " + ex.Message);
+				try
+				{
+					veh.Value.Update(now);
+				}
+				catch (Exception ex2)
+				{
+					CoopUtil.Log("vehicle puppet error: " + ex2);
+				}
 			}
 		}
 		foreach (int item in list)
@@ -618,17 +642,26 @@ public class WorldSync
 		{
 			if (now - ped.Value.Seen > 1500)
 			{
-				ped.Value.Delete();
 				list.Add(ped.Key);
-				continue;
+				try
+				{
+					ped.Value.Delete();
+				}
+				catch (Exception ex3)
+				{
+					CoopUtil.Log("ped puppet delete error: " + ex3.Message);
+				}
 			}
-			try
+			else
 			{
-				ped.Value.Update(ped.Key, this, remote, session);
-			}
-			catch (Exception ex2)
-			{
-				CoopUtil.Log("ped puppet error: " + ex2.Message);
+				try
+				{
+					ped.Value.Update(ped.Key, this, remote, session, now);
+				}
+				catch (Exception ex4)
+				{
+					CoopUtil.Log("ped puppet error: " + ex4);
+				}
 			}
 		}
 		foreach (int item2 in list)
@@ -714,22 +747,57 @@ public class WorldSync
 	{
 		int handle = Game.Player.Character.Handle;
 		int num = (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false) ? Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, handle, false) : 0);
-		foreach (int item in CoopUtil.NearbyPeds(handle))
+		List<int> list = new List<int> { handle };
+		foreach (NpcPuppet value in peds.Values)
 		{
-			if (item != handle && !CoopUtil.Puppets.Contains(item) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item) && !JoinerOwnsPed(item) && (num == 0 || !Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, item, num, false)))
+			if (list.Count >= 16)
 			{
-				CoopUtil.DeleteEntity(item);
+				break;
+			}
+			if (value.Handle != 0)
+			{
+				list.Add(value.Handle);
 			}
 		}
-		foreach (int item2 in CoopUtil.NearbyVehicles(handle))
+		List<int> list2 = new List<int>();
+		List<int> list3 = new List<int>();
+		foreach (int item in list)
 		{
-			if (item2 == num || CoopUtil.Puppets.Contains(item2) || JoinerOwnsVehicle(item2) || kept.Contains(item2))
+			if (!CoopUtil.Exists(item))
 			{
 				continue;
 			}
-			if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, item2, -1, false))
+			foreach (int item2 in CoopUtil.NearbyPeds(item))
 			{
-				int num2 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item2, -1, false);
+				if (!list2.Contains(item2))
+				{
+					list2.Add(item2);
+				}
+			}
+			foreach (int item3 in CoopUtil.NearbyVehicles(item))
+			{
+				if (!list3.Contains(item3))
+				{
+					list3.Add(item3);
+				}
+			}
+		}
+		foreach (int item4 in list2)
+		{
+			if (item4 != handle && !CoopUtil.Puppets.Contains(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4) && !JoinerOwnsPed(item4) && (num == 0 || !Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, item4, num, false)))
+			{
+				CoopUtil.DeleteEntity(item4);
+			}
+		}
+		foreach (int item5 in list3)
+		{
+			if (item5 == num || CoopUtil.Puppets.Contains(item5) || JoinerOwnsVehicle(item5) || kept.Contains(item5))
+			{
+				continue;
+			}
+			if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, item5, -1, false))
+			{
+				int num2 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item5, -1, false);
 				if (num2 != 0 && (Function.Call<bool>(Hash.IS_PED_A_PLAYER, num2) || CoopUtil.Puppets.Contains(num2)))
 				{
 					continue;
@@ -739,7 +807,7 @@ public class WorldSync
 					CoopUtil.DeleteEntity(num2);
 				}
 			}
-			CoopUtil.DeleteEntity(item2);
+			CoopUtil.DeleteEntity(item5);
 		}
 	}
 
@@ -747,11 +815,23 @@ public class WorldSync
 	{
 		foreach (VehPuppet value in vehs.Values)
 		{
-			value.Delete();
+			try
+			{
+				value.Delete();
+			}
+			catch (Exception)
+			{
+			}
 		}
 		foreach (NpcPuppet value2 in peds.Values)
 		{
-			value2.Delete();
+			try
+			{
+				value2.Delete();
+			}
+			catch (Exception)
+			{
+			}
 		}
 		vehs.Clear();
 		peds.Clear();

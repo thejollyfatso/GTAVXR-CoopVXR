@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 100;
+	public const byte Protocol = 101;
 
 	private const ushort Magic = 22083;
 
@@ -122,7 +122,7 @@ public class CoopSession
 		{
 			return list;
 		}
-		while (true)
+		for (int i = 0; i < 512; i++)
 		{
 			int available;
 			try
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 100)
+				if (m.Amount != 101)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)100 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)101 + ")."), from);
 					return;
 				}
 				bool num = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)100);
+		binaryWriter.Write((short)101);
 		binaryWriter.Write(LocalName ?? "");
 		return ms.ToArray();
 	}
@@ -355,10 +355,10 @@ public class CoopSession
 			int num3 = 1095;
 			int num4 = 0;
 			int num5 = 0;
-			while (num2 + num5 < vehs.Count && num3 >= 47)
+			while (num2 + num5 < vehs.Count && num3 >= 62)
 			{
 				num5++;
-				num3 -= 47;
+				num3 -= 62;
 			}
 			while (num + num4 < peds.Count && num3 >= 72)
 			{

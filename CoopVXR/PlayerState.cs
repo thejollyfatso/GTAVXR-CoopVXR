@@ -92,6 +92,8 @@ public class PlayerState
 
 	public byte VFlags;
 
+	public VehDamage Dmg = new VehDamage();
+
 	public byte Wanted;
 
 	public float Wx;
@@ -156,6 +158,7 @@ public class PlayerState
 				w.Write(Prim);
 				w.Write(Sec);
 				w.Write(VFlags);
+				Dmg.Write(w);
 			}
 		}
 	}
@@ -218,6 +221,7 @@ public class PlayerState
 		playerState.Prim = r.ReadByte();
 		playerState.Sec = r.ReadByte();
 		playerState.VFlags = r.ReadByte();
+		playerState.Dmg = VehDamage.Read(r);
 		return playerState;
 	}
 }
