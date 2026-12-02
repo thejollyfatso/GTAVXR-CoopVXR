@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 106;
+	public const byte Protocol = 108;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 106)
+				if (m.Amount != 108)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)106 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)108 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)106);
+		binaryWriter.Write((short)108);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -404,6 +404,24 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
+	public static byte[] MoneyPacket(int amount)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Money, out ms);
+		binaryWriter.Write(amount);
+		return ms.ToArray();
+	}
+
+	public static byte[] RelayPacket(string channel, byte[] data)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Relay, out ms);
+		binaryWriter.Write(channel);
+		binaryWriter.Write((ushort)data.Length);
+		binaryWriter.Write(data);
+		return ms.ToArray();
+	}
+
 	public static byte[] EntityDamagePacket(int id, short amount, uint weapon)
 	{
 		MemoryStream ms;
@@ -453,15 +471,15 @@ public class CoopSession
 				break;
 			case MsgType.Entities:
 			{
-				int num = binaryReader.ReadByte();
 				int num2 = binaryReader.ReadByte();
-				msg2.Peds = new List<PedRec>(num);
-				msg2.Vehs = new List<VehRec>(num2);
-				for (int i = 0; i < num; i++)
+				int num3 = binaryReader.ReadByte();
+				msg2.Peds = new List<PedRec>(num2);
+				msg2.Vehs = new List<VehRec>(num3);
+				for (int i = 0; i < num2; i++)
 				{
 					msg2.Peds.Add(PedRec.Read(binaryReader));
 				}
-				for (int j = 0; j < num2; j++)
+				for (int j = 0; j < num3; j++)
 				{
 					msg2.Vehs.Add(VehRec.Read(binaryReader));
 				}
@@ -479,6 +497,20 @@ public class CoopSession
 				msg2.Amount = binaryReader.ReadInt16();
 				msg2.Weapon = binaryReader.ReadUInt32();
 				break;
+			case MsgType.Money:
+				msg2.Cash = binaryReader.ReadInt32();
+				break;
+			case MsgType.Relay:
+			{
+				msg2.Channel = binaryReader.ReadString();
+				int num = binaryReader.ReadUInt16();
+				msg2.Data = binaryReader.ReadBytes(num);
+				if (msg2.Data.Length != num)
+				{
+					return null;
+				}
+				break;
+			}
 			default:
 				return null;
 			case MsgType.Bye:

@@ -21,6 +21,20 @@ public static class CoopUtil
 
 	private static int repeats;
 
+	private static readonly int[] CashStat = new int[3]
+	{
+		Joaat("sp0_total_cash"),
+		Joaat("sp1_total_cash"),
+		Joaat("sp2_total_cash")
+	};
+
+	private static readonly int[] CharModel = new int[3]
+	{
+		Joaat("player_zero"),
+		Joaat("player_one"),
+		Joaat("player_two")
+	};
+
 	private static int peerGroup;
 
 	private static readonly int RunOver = Joaat("WEAPON_RUN_OVER_BY_CAR");
@@ -179,6 +193,40 @@ public static class CoopUtil
 		}
 		catch (Exception)
 		{
+		}
+	}
+
+	private static int CashStatOf()
+	{
+		int num = Function.Call<int>(Hash.GET_ENTITY_MODEL, Game.Player.Character.Handle);
+		for (int i = 0; i < 3; i++)
+		{
+			if (num == CharModel[i])
+			{
+				return CashStat[i];
+			}
+		}
+		return 0;
+	}
+
+	public static int Cash()
+	{
+		int num = CashStatOf();
+		if (num == 0)
+		{
+			return -1;
+		}
+		OutputArgument outputArgument = new OutputArgument();
+		Function.Call<bool>(Hash.STAT_GET_INT, num, outputArgument, -1);
+		return outputArgument.GetResult<int>();
+	}
+
+	public static void SetCash(int amount)
+	{
+		int num = CashStatOf();
+		if (num != 0)
+		{
+			Function.Call(Hash.STAT_SET_INT, num, Math.Max(0, amount), true);
 		}
 	}
 

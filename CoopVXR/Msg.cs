@@ -20,6 +20,12 @@ public class Msg
 
 	public int Id;
 
+	public int Cash;
+
+	public string Channel;
+
+	public byte[] Data;
+
 	public List<PedRec> Peds;
 
 	public List<VehRec> Vehs;

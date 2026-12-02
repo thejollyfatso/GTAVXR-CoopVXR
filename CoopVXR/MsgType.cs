@@ -9,5 +9,7 @@ public enum MsgType : byte
 	Bye,
 	Entities,
 	EntityShot,
-	EntityDamage
+	EntityDamage,
+	Money,
+	Relay
 }

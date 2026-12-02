@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GTA;
 using GTA.Math;
 using GTA.Native;
@@ -16,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.8c";
+	public const string Version = "v0.9a";
 
 	private const int SendEveryMs = 50;
 
@@ -37,6 +38,18 @@ public class CoopScript : Script
 	private bool teleportPending;
 
 	private int lastRemoteWanted;
+
+	private int payStage;
+
+	private int payDigit;
+
+	private long payAmount;
+
+	private int payBase;
+
+	private readonly List<string> relayChannels = new List<string>();
+
+	private readonly List<byte[]> relayData = new List<byte[]>();
 
 	private readonly List<Contact> contacts = new List<Contact>();
 
@@ -72,6 +85,7 @@ public class CoopScript : Script
 		CoopSettings.Load();
 		session.LocalName = CoopSettings.Str("PlayerName", "Player");
 		session.Log = CoopUtil.Log;
+		CoopRelay.Log = CoopUtil.Log;
 		contacts.Add(new Contact
 		{
 			Name = CoopSettings.Str("TeleportContactName", "Co-op Teleport"),
@@ -90,6 +104,13 @@ public class CoopScript : Script
 			Slot = (int)CoopSettings.Num("JoinContactIndex", 2f),
 			Kind = 1
 		});
+		contacts.Add(new Contact
+		{
+			Name = CoopSettings.Str("PayContactName", "Co-op Pay"),
+			Slot = (int)CoopSettings.Num("PayContactIndex", 3f),
+			Kind = 3
+		});
+		payBase = (int)CoopSettings.Num("PayAmountIndex", 90f);
 		base.Tick += OnTick;
 		base.Aborted += OnAborted;
 		string text = string.Empty;
@@ -98,42 +119,175 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.8c, contacts " + text);
+		CoopUtil.Log("loaded v0.9a, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 1);
 	}
 
 	private string Request(int kind)
 	{
-		if (kind == 2)
+		switch (kind)
 		{
+		case 3:
+			return Pay();
+		case 2:
 			if (!session.Connected || remote == null || remote.Latest == null)
 			{
 				return "Not connected to anyone.";
 			}
 			teleportPending = true;
 			return "Teleporting to " + (session.PeerName ?? "the other player") + "...";
-		}
-		bool flag = kind == 0;
-		if (session.Active)
+		default:
 		{
-			string text = ((!session.IsHost) ? "the session" : "hosting");
-			EndSession();
-			return "Left " + text + ".";
+			bool flag = kind == 0;
+			if (session.Active)
+			{
+				string text = ((!session.IsHost) ? "the session" : "hosting");
+				EndSession();
+				return "Left " + text + ".";
+			}
+			int port = (int)CoopSettings.Num("Port", 4620f);
+			if (flag)
+			{
+				string text2 = session.StartHost(port);
+				return text2 ?? "Hosting. Waiting for the other player to join...";
+			}
+			string text3 = CoopSettings.Str("HostIP", string.Empty);
+			string text4 = session.StartJoin(text3, port, Game.GameTime);
+			return text4 ?? ("Joining " + text3 + "...");
 		}
-		int port = (int)CoopSettings.Num("Port", 4620f);
-		if (flag)
+		}
+	}
+
+	private string Pay()
+	{
+		if (payStage == 0)
 		{
-			string text2 = session.StartHost(port);
-			return text2 ?? "Hosting. Waiting for the other player to join...";
+			if (!session.Connected)
+			{
+				return "Not connected to anyone.";
+			}
+			payStage = 1;
+			payDigit = 0;
+			payAmount = 0L;
+			CoopUtil.Log("pay: amounts shown");
+			return "Pick an amount at the bottom of your contacts.";
 		}
-		string text3 = CoopSettings.Str("HostIP", string.Empty);
-		string text4 = session.StartJoin(text3, port, Game.GameTime);
-		return text4 ?? ("Joining " + text3 + "...");
+		long num = payAmount;
+		payStage = 0;
+		payDigit = 0;
+		payAmount = 0L;
+		if (num <= 0)
+		{
+			CoopUtil.Log("pay: nothing picked");
+			return "No amount picked.";
+		}
+		if (!session.Connected)
+		{
+			CoopUtil.Log("pay: not connected");
+			return "Not connected to anyone.";
+		}
+		int num2 = CoopUtil.Cash();
+		if (num2 < 0 || num > num2)
+		{
+			CoopUtil.Log("pay: $" + num + " refused, cash " + num2);
+			return "Not enough cash.";
+		}
+		CoopUtil.SetCash(num2 - (int)num);
+		session.Send(CoopSession.MoneyPacket((int)num));
+		CoopUtil.Log("pay: sent $" + num + " (cash " + num2 + " -> " + (num2 - (int)num) + ")");
+		return "Sent " + Money(num) + " to " + (session.PeerName ?? "the other player") + ".";
+	}
+
+	private void Paid(int amount)
+	{
+		string text = session.PeerName ?? "The other player";
+		int num = CoopUtil.Cash();
+		if (num < 0 || amount <= 0)
+		{
+			CoopUtil.Log("pay: received $" + amount + " but this character has no cash stat (model not Michael/Franklin/Trevor)");
+			return;
+		}
+		int num2 = (int)Math.Min(2147483647L, (long)num + (long)amount);
+		CoopUtil.SetCash(num2);
+		CoopUtil.Log("pay: received $" + amount + " (cash " + num + " -> " + num2 + ")");
+		CoopUtil.Msg("Co-op", "Money", text + " sent you " + Money(amount) + ".");
+	}
+
+	private static string Money(long amount)
+	{
+		return "$" + amount.ToString("N0", CultureInfo.InvariantCulture);
+	}
+
+	private int PayNumber(int slot)
+	{
+		int num = payBase + 9 - slot;
+		return (num >= 1 && num <= 9) ? num : 0;
+	}
+
+	private long PayValue(int n)
+	{
+		if (payStage == 1)
+		{
+			return n;
+		}
+		long num = payDigit;
+		for (int i = 0; i < n; i++)
+		{
+			num *= 10;
+		}
+		return num;
+	}
+
+	private void DrawPay(int h)
+	{
+		for (int i = 1; i <= 9; i++)
+		{
+			DrawContact(h, payBase + 9 - i, Money(PayValue(i)));
+		}
+	}
+
+	private void PickPay(int h, int slot, int n)
+	{
+		if (payStage == 1)
+		{
+			payDigit = n;
+			payAmount = n;
+			payStage = 2;
+		}
+		else
+		{
+			payAmount = PayValue(n);
+		}
+		CoopUtil.Log("pay: picked " + Money(payAmount));
+		hideNoteAt = Game.GameTime + 50;
+		DrawPay(h);
+		Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, h, "DISPLAY_VIEW");
+		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 2);
+		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, slot);
+		Function.Call(Hash.END_SCALEFORM_MOVIE_METHOD);
+	}
+
+	private void Relay()
+	{
+		PlayerState playerState = ((remote != null) ? remote.Latest : null);
+		float[] pos = ((playerState == null) ? null : new float[3] { playerState.Px, playerState.Py, playerState.Pz });
+		CoopRelay.SetState(isConnected: true, session.PeerName, pos);
+		relayChannels.Clear();
+		relayData.Clear();
+		if (CoopRelay.Drain(relayChannels, relayData) != 0)
+		{
+			for (int i = 0; i < relayData.Count; i++)
+			{
+				session.Send(CoopSession.RelayPacket(relayChannels[i], relayData[i]));
+				CoopUtil.Log("relay: sent " + relayData[i].Length + " bytes on '" + relayChannels[i] + "'");
+			}
+		}
 	}
 
 	private void EndSession()
 	{
 		session.Stop();
 		DropRemote();
+		CoopRelay.SetState(isConnected: false, null, null);
 	}
 
 	private void DropRemote()
@@ -173,6 +327,7 @@ public class CoopScript : Script
 		}
 		if (!session.Active)
 		{
+			CoopRelay.SetState(isConnected: false, null, null);
 			return;
 		}
 		int gameTime = Game.GameTime;
@@ -186,15 +341,24 @@ public class CoopScript : Script
 		}
 		if (!session.Connected)
 		{
+			CoopRelay.SetState(isConnected: false, null, null);
 			return;
+		}
+		try
+		{
+			Relay();
+		}
+		catch (Exception ex3)
+		{
+			CoopUtil.Log("relay error: " + ex3.GetType().Name + ": " + ex3.Message);
 		}
 		try
 		{
 			SendLocal(gameTime);
 		}
-		catch (Exception ex3)
+		catch (Exception ex4)
 		{
-			CoopUtil.Log("send error: " + ex3.GetType().Name + ": " + ex3.Message);
+			CoopUtil.Log("send error: " + ex4.GetType().Name + ": " + ex4.Message);
 		}
 		try
 		{
@@ -203,41 +367,41 @@ public class CoopScript : Script
 				remote.Update(gameTime, session);
 			}
 		}
-		catch (Exception ex4)
+		catch (Exception ex5)
 		{
-			CoopUtil.Log("puppet error: " + ex4.GetType().Name + ": " + ex4.Message);
+			CoopUtil.Log("puppet error: " + ex5.GetType().Name + ": " + ex5.Message);
 		}
 		try
 		{
 			world.Send(gameTime, session, remote, session.IsHost);
 		}
-		catch (Exception ex5)
+		catch (Exception ex6)
 		{
-			CoopUtil.Log("world send error: " + ex5.GetType().Name + ": " + ex5.Message);
+			CoopUtil.Log("world send error: " + ex6.GetType().Name + ": " + ex6.Message);
 		}
 		try
 		{
 			world.Suppress(gameTime, session.IsHost);
 		}
-		catch (Exception ex6)
+		catch (Exception ex7)
 		{
-			CoopUtil.Log("world suppress error: " + ex6.GetType().Name + ": " + ex6.Message);
+			CoopUtil.Log("world suppress error: " + ex7.GetType().Name + ": " + ex7.Message);
 		}
 		try
 		{
 			world.Update(gameTime, session, remote);
 		}
-		catch (Exception ex7)
+		catch (Exception ex8)
 		{
-			CoopUtil.Log("world error: " + ex7.GetType().Name + ": " + ex7.Message);
+			CoopUtil.Log("world error: " + ex8.GetType().Name + ": " + ex8.Message);
 		}
 		try
 		{
 			Heat(gameTime);
 		}
-		catch (Exception ex8)
+		catch (Exception ex9)
 		{
-			CoopUtil.Log("heat error: " + ex8.GetType().Name + ": " + ex8.Message);
+			CoopUtil.Log("heat error: " + ex9.GetType().Name + ": " + ex9.Message);
 		}
 		if (!teleportPending || closeAt >= 0 || answerAt >= 0)
 		{
@@ -248,9 +412,9 @@ public class CoopScript : Script
 		{
 			Teleport();
 		}
-		catch (Exception ex9)
+		catch (Exception ex10)
 		{
-			CoopUtil.Log("teleport error: " + ex9.GetType().Name + ": " + ex9.Message);
+			CoopUtil.Log("teleport error: " + ex10.GetType().Name + ": " + ex10.Message);
 		}
 	}
 
@@ -385,6 +549,13 @@ public class CoopScript : Script
 				break;
 			case MsgType.EntityShot:
 				world.Shot(item);
+				break;
+			case MsgType.Money:
+				Paid(item.Cash);
+				break;
+			case MsgType.Relay:
+				CoopRelay.Deliver(item.Channel, item.Data);
+				CoopUtil.Log("relay: received " + item.Data.Length + " bytes on '" + item.Channel + "'");
 				break;
 			}
 		}
@@ -624,6 +795,10 @@ public class CoopScript : Script
 			{
 				DrawContact(num, contacts[i].Slot, contacts[i].Name);
 			}
+			if (payStage > 0)
+			{
+				DrawPay(num);
+			}
 			bool flag = Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, 176);
 			if (flag && !selectWasDown && selectQuery < 0 && answerAt < 0)
 			{
@@ -638,6 +813,12 @@ public class CoopScript : Script
 		}
 		int num2 = Function.Call<int>(Hash.GET_SCALEFORM_MOVIE_METHOD_RETURN_VALUE_INT, selectQuery);
 		selectQuery = -1;
+		int num3 = ((payStage > 0) ? PayNumber(num2) : 0);
+		if (num3 > 0)
+		{
+			PickPay(num, num2, num3);
+			return;
+		}
 		for (int j = 0; j < contacts.Count; j++)
 		{
 			if (num2 == contacts[j].Slot)
