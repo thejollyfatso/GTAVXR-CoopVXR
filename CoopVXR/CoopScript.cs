@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.6";
+	public const string Version = "v0.8";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.6, contacts " + text);
+		CoopUtil.Log("loaded v0.8, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -376,29 +376,13 @@ public class CoopScript : Script
 					remote.Shoot(item.Weapon, new Vector3(item.X, item.Y, item.Z));
 				}
 				break;
-			case MsgType.Damage:
-				ApplyDamage(item.Amount, item.Weapon);
-				break;
 			case MsgType.Entities:
 				world.Receive(item, now);
 				break;
 			case MsgType.EntityShot:
 				world.Shot(item);
 				break;
-			case MsgType.EntityDamage:
-				WorldSync.ApplyDamage(item);
-				break;
 			}
-		}
-	}
-
-	private static void ApplyDamage(short amount, uint weapon)
-	{
-		int handle = Game.Player.Character.Handle;
-		if (amount > 0 && !CoopUtil.Dead(handle))
-		{
-			Function.Call(Hash.APPLY_DAMAGE_TO_PED, handle, (int)amount, false, 0, weapon);
-			CoopUtil.Log("took " + amount + " damage from the other player (weapon " + weapon + ")");
 		}
 	}
 
@@ -409,21 +393,9 @@ public class CoopScript : Script
 		if (flag)
 		{
 			OutputArgument outputArgument = new OutputArgument();
-			Vector3 position = (Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument) ? outputArgument.GetResult<Vector3>() : AimPoint());
+			Vector3 vector = (Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument) ? outputArgument.GetResult<Vector3>() : AimPoint());
 			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
-			session.Send(CoopSession.ShotPacket(weapon, position.X, position.Y, position.Z));
-			foreach (int puppet in CoopUtil.Puppets)
-			{
-				if (Function.Call<bool>(Hash.IS_ENTITY_A_PED, puppet))
-				{
-					float num = CoopUtil.Pos(puppet).DistanceTo(position);
-					if (!(num > 1.5f))
-					{
-						CoopUtil.Log("shot landed " + num.ToString("0.0") + " m from a shared ped (its health here " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, puppet) + ")");
-						break;
-					}
-				}
-			}
+			session.Send(CoopSession.ShotPacket(weapon, vector.X, vector.Y, vector.Z));
 		}
 		wasShooting = flag;
 		if (now >= nextSend)

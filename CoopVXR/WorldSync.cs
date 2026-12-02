@@ -266,31 +266,11 @@ public class WorldSync
 
 		private void CheckHits(int id, CoopSession session)
 		{
-			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle);
-			if (num >= 5000)
+			if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle) < 5000)
 			{
-				return;
+				CoopUtil.ClearHits(Handle);
+				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
 			}
-			int handle = Game.Player.Character.Handle;
-			int num2 = Math.Min(5000 - num, 400);
-			if (CoopUtil.CountsAsHit(Handle, out var why))
-			{
-				uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
-				OutputArgument outputArgument = new OutputArgument();
-				if (Function.Call<bool>(Hash.GET_PED_LAST_DAMAGE_BONE, Handle, outputArgument) && outputArgument.GetResult<int>() == 31086)
-				{
-					num2 = 1000;
-				}
-				session.Send(CoopSession.EntityDamagePacket(id, (short)num2, num3));
-				CoopUtil.Log("hit one of their NPCs (" + id + ") for " + num2 + " (" + why + ")");
-			}
-			else
-			{
-				CoopUtil.Log("one of their NPCs lost " + num2 + " health here, not passed on (" + why + ")");
-			}
-			CoopUtil.ClearHits(Handle);
-			Function.Call(Hash.CLEAR_PED_LAST_DAMAGE_BONE, Handle);
-			Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
 		}
 
 		public void Shoot(uint w, Vector3 target)
@@ -733,25 +713,6 @@ public class WorldSync
 		{
 			value.Shoot(m.Weapon, new Vector3(m.X, m.Y, m.Z));
 		}
-	}
-
-	public static void ApplyDamage(Msg m)
-	{
-		int id = m.Id;
-		if (!CoopUtil.Exists(id) || CoopUtil.Puppets.Contains(id) || !Function.Call<bool>(Hash.IS_ENTITY_A_PED, id) || Function.Call<bool>(Hash.IS_PED_A_PLAYER, id) || CoopUtil.Dead(id))
-		{
-			CoopUtil.Log("the other player hit NPC " + id + " for " + m.Amount + ": not applied (gone, dead or not ours)");
-			return;
-		}
-		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, id);
-		Function.Call(Hash.APPLY_DAMAGE_TO_PED, id, (int)m.Amount, false, 0, m.Weapon);
-		int num2 = Function.Call<int>(Hash.GET_ENTITY_HEALTH, id);
-		if (num2 >= num)
-		{
-			Function.Call(Hash.SET_ENTITY_HEALTH, id, Math.Max(0, num - m.Amount), 0, 0);
-			num2 = Function.Call<int>(Hash.GET_ENTITY_HEALTH, id);
-		}
-		CoopUtil.Log("the other player hit NPC " + id + " for " + m.Amount + ": health " + num + " -> " + num2);
 	}
 
 	public void Suppress(int now, bool isHost)
