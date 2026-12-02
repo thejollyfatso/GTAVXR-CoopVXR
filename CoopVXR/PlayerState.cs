@@ -143,7 +143,7 @@ public class PlayerState
 		{
 			w.Write(VehId);
 			w.Write(Seat);
-			if (!Has(32))
+			if (!Has(32) || Has(64))
 			{
 				w.Write(VehModel);
 				w.Write(VPx);
@@ -204,7 +204,7 @@ public class PlayerState
 		}
 		playerState.VehId = r.ReadInt32();
 		playerState.Seat = r.ReadSByte();
-		if (playerState.Has(32))
+		if (playerState.Has(32) && !playerState.Has(64))
 		{
 			return playerState;
 		}

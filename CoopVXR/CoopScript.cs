@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.4";
+	public const string Version = "v0.5";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.4, contacts " + text);
+		CoopUtil.Log("loaded v0.5, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -502,14 +502,18 @@ public class CoopScript : Script
 				{
 					b |= 0x40;
 				}
-				if (remote != null && remote.VehicleHandle == num2 && remote.InOwnVehicle)
+				int num3 = CoopUtil.OwnerOf(num2);
+				if (num3 != 0)
 				{
 					b |= 0x20;
-					playerState.VehId = remote.VehicleId;
+					playerState.VehId = num3;
 				}
-				else
+				if (num3 == 0 || playerState.Seat == -1)
 				{
-					playerState.VehId = num2;
+					if (num3 == 0)
+					{
+						playerState.VehId = num2;
+					}
 					playerState.VehModel = Function.Call<int>(Hash.GET_ENTITY_MODEL, num2);
 					Vector3 vector5 = CoopUtil.Pos(num2);
 					Vector3 vector6 = Function.Call<Vector3>(Hash.GET_ENTITY_ROTATION, num2, 2);

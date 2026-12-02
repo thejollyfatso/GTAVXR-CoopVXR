@@ -11,6 +11,10 @@ public static class CoopUtil
 {
 	public static readonly HashSet<int> Puppets = new HashSet<int>();
 
+	private static readonly Dictionary<int, int> vehCopies = new Dictionary<int, int>();
+
+	public static int RemoteDrivenVeh;
+
 	private static string lastLine;
 
 	private static int lastLineAt;
@@ -28,6 +32,67 @@ public static class CoopUtil
 	private static readonly Dictionary<int, Vector3[]> dentPoints = new Dictionary<int, Vector3[]>();
 
 	private const int NearbyMax = 64;
+
+	public static int CopyOf(int ownerId)
+	{
+		if (!vehCopies.TryGetValue(ownerId, out var value))
+		{
+			return 0;
+		}
+		if (Exists(value))
+		{
+			return value;
+		}
+		vehCopies.Remove(ownerId);
+		return 0;
+	}
+
+	public static int OwnerOf(int handle)
+	{
+		if (handle == 0)
+		{
+			return 0;
+		}
+		foreach (KeyValuePair<int, int> vehCopy in vehCopies)
+		{
+			if (vehCopy.Value == handle)
+			{
+				return vehCopy.Key;
+			}
+		}
+		return 0;
+	}
+
+	public static void SetCopy(int ownerId, int handle)
+	{
+		vehCopies[ownerId] = handle;
+	}
+
+	public static void ForgetCopy(int handle)
+	{
+		int num = OwnerOf(handle);
+		if (num != 0)
+		{
+			vehCopies.Remove(num);
+		}
+	}
+
+	public static void ClearCopies()
+	{
+		foreach (int item in new List<int>(vehCopies.Values))
+		{
+			Puppets.Remove(item);
+			try
+			{
+				DeleteEntity(item);
+			}
+			catch (Exception)
+			{
+			}
+		}
+		vehCopies.Clear();
+		RemoteDrivenVeh = 0;
+	}
 
 	public static void FollowVehicle(int veh, Vector3 pos, Vector3 rot, Vector3 vel)
 	{

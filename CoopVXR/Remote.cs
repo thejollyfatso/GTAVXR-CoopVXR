@@ -211,11 +211,15 @@ public class Remote
 		ApplyAppearance(latest);
 		ApplyWeapon(latest.Weapon);
 		CheckHits(session);
+		if ((!latest.Has(16) || latest.Has(32)) && veh != 0)
+		{
+			ReleaseVehicle();
+		}
 		if (latest.Has(16))
 		{
 			if (latest.Has(32))
 			{
-				RideInLocal(latest);
+				RideInLocal(latest, vpos, vrot, vvel);
 			}
 			else
 			{
@@ -465,6 +469,16 @@ public class Remote
 		}
 		if (veh == 0)
 		{
+			int num = CoopUtil.CopyOf(s.VehId);
+			if (num != 0 && Function.Call<int>(Hash.GET_ENTITY_MODEL, num) == s.VehModel)
+			{
+				veh = num;
+				vehModel = s.VehModel;
+				VehicleId = s.VehId;
+			}
+		}
+		if (veh == 0)
+		{
 			if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, s.VehModel))
 			{
 				return;
@@ -481,6 +495,7 @@ public class Remote
 				return;
 			}
 			CoopUtil.Puppets.Add(veh);
+			CoopUtil.SetCopy(s.VehId, veh);
 			vehModel = s.VehModel;
 			VehicleId = s.VehId;
 			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, veh, true, true);
@@ -490,41 +505,61 @@ public class Remote
 			CoopUtil.Log("vehicle copy created: model " + s.VehModel);
 		}
 		int seat = s.Seat;
-		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false) != ped)
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, seat, false))
 		{
 			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, seat);
 			taskMode = 0;
 		}
-		CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
-		CoopUtil.ApplyDamage(veh, s.Dmg, ref dentAt);
-		bool flag = (s.VFlags & 1) != 0;
-		if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
+		CoopUtil.RemoteDrivenVeh = veh;
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, -1, false) != Game.Player.Character.Handle)
 		{
-			Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, flag, true, true);
-		}
-		bool flag2 = (s.VFlags & 2) != 0;
-		if (flag2 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, veh))
-		{
-			Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag2);
+			CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
+			CoopUtil.ApplyDamage(veh, s.Dmg, ref dentAt);
+			bool flag = (s.VFlags & 1) != 0;
+			if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
+			{
+				Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, flag, true, true);
+			}
+			bool flag2 = (s.VFlags & 2) != 0;
+			if (flag2 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, veh))
+			{
+				Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag2);
+			}
 		}
 	}
 
-	private void RideInLocal(PlayerState s)
+	private void RideInLocal(PlayerState s, Vector3 vpos, Vector3 vrot, Vector3 vvel)
 	{
 		int vehId = s.VehId;
-		if (CoopUtil.Exists(vehId) && Function.Call<bool>(Hash.IS_ENTITY_A_VEHICLE, vehId) && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, (int)s.Seat, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehId, (int)s.Seat, false))
+		if (!CoopUtil.Exists(vehId) || !Function.Call<bool>(Hash.IS_ENTITY_A_VEHICLE, vehId))
 		{
+			return;
+		}
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, (int)s.Seat, false) != ped)
+		{
+			if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehId, (int)s.Seat, false))
+			{
+				return;
+			}
 			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, vehId, (int)s.Seat);
 			taskMode = 0;
+		}
+		if (s.Has(64))
+		{
+			int handle = Game.Player.Character.Handle;
+			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, -1, false) != handle)
+			{
+				CoopUtil.FollowVehicle(vehId, vpos, vrot, vvel);
+				CoopUtil.ApplyDamage(vehId, s.Dmg, ref dentAt);
+			}
 		}
 	}
 
 	private void ReleaseVehicle()
 	{
-		CoopUtil.Puppets.Remove(veh);
-		if (veh != 0 && CoopUtil.Exists(veh))
+		if (CoopUtil.RemoteDrivenVeh == veh)
 		{
-			CoopUtil.Release(veh);
+			CoopUtil.RemoteDrivenVeh = 0;
 		}
 		veh = 0;
 		VehicleId = 0;
@@ -552,11 +587,9 @@ public class Remote
 	{
 		DeletePed();
 		CoopUtil.RemoveBlip(ref waypoint);
-		CoopUtil.Puppets.Remove(veh);
-		if (veh != 0)
-		{
-			CoopUtil.DeleteEntity(veh);
-		}
+		veh = 0;
+		VehicleId = 0;
+		CoopUtil.ClearCopies();
 		veh = 0;
 		VehicleId = 0;
 	}
