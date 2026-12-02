@@ -184,11 +184,7 @@ public static class CoopUtil
 
 	public static bool Exists(int h)
 	{
-		if (h != 0)
-		{
-			return Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
-		}
-		return false;
+		return h != 0 && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
 	}
 
 	public static bool Dead(int h)
@@ -289,11 +285,7 @@ public static class CoopUtil
 
 	public static bool HitByVehicle(int ped)
 	{
-		if (!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, RunOver, 0))
-		{
-			return Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, Rammed, 0);
-		}
-		return true;
+		return Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, RunOver, 0) || Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, ped, Rammed, 0);
 	}
 
 	public static void ClearHits(int ped)
@@ -458,7 +450,7 @@ public static class CoopUtil
 				Marshal.WriteInt64(intPtr, i * 8, 0L);
 			}
 			Marshal.WriteInt64(intPtr, 0, 64L);
-			int num = (peds ? Function.Call<int>(Hash.GET_PED_NEARBY_PEDS, ped, intPtr, -1) : Function.Call<int>(Hash.GET_PED_NEARBY_VEHICLES, ped, intPtr));
+			int num = ((!peds) ? Function.Call<int>(Hash.GET_PED_NEARBY_VEHICLES, ped, intPtr) : Function.Call<int>(Hash.GET_PED_NEARBY_PEDS, ped, intPtr, -1));
 			if (num < 0)
 			{
 				num = 0;

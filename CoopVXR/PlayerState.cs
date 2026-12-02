@@ -100,6 +100,8 @@ public class PlayerState
 
 	public float Wy;
 
+	public bool Freefall;
+
 	public bool Has(byte f)
 	{
 		return (Flags & f) != 0;
@@ -134,6 +136,7 @@ public class PlayerState
 			w.Write(PropTex[j]);
 		}
 		w.Write(Wanted);
+		w.Write(Freefall);
 		if (Has(128))
 		{
 			w.Write(Wx);
@@ -193,6 +196,7 @@ public class PlayerState
 			playerState.PropTex[j] = r.ReadByte();
 		}
 		playerState.Wanted = r.ReadByte();
+		playerState.Freefall = r.ReadBoolean();
 		if (playerState.Has(128))
 		{
 			playerState.Wx = r.ReadSingle();

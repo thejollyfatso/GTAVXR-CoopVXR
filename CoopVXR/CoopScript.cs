@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.8";
+	public const string Version = "v0.8c";
 
 	private const int SendEveryMs = 50;
 
@@ -92,12 +92,13 @@ public class CoopScript : Script
 		});
 		base.Tick += OnTick;
 		base.Aborted += OnAborted;
-		string text = "";
+		string text = string.Empty;
 		for (int i = 0; i < contacts.Count; i++)
 		{
-			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
+			string text2 = text;
+			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.8, contacts " + text);
+		CoopUtil.Log("loaded v0.8c, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -114,17 +115,19 @@ public class CoopScript : Script
 		bool flag = kind == 0;
 		if (session.Active)
 		{
-			string text = (session.IsHost ? "hosting" : "the session");
+			string text = ((!session.IsHost) ? "the session" : "hosting");
 			EndSession();
 			return "Left " + text + ".";
 		}
 		int port = (int)CoopSettings.Num("Port", 4620f);
 		if (flag)
 		{
-			return session.StartHost(port) ?? "Hosting. Waiting for the other player to join...";
+			string text2 = session.StartHost(port);
+			return text2 ?? "Hosting. Waiting for the other player to join...";
 		}
-		string text2 = CoopSettings.Str("HostIP", "");
-		return session.StartJoin(text2, port, Game.GameTime) ?? ("Joining " + text2 + "...");
+		string text3 = CoopSettings.Str("HostIP", string.Empty);
+		string text4 = session.StartJoin(text3, port, Game.GameTime);
+		return text4 ?? ("Joining " + text3 + "...");
 	}
 
 	private void EndSession()
@@ -258,7 +261,7 @@ public class CoopScript : Script
 			return;
 		}
 		nextHeat = now + 200;
-		PlayerState playerState = ((remote == null) ? null : remote.Latest);
+		PlayerState playerState = ((remote != null) ? remote.Latest : null);
 		int handle = Game.Player.Character.Handle;
 		int handle2 = Game.Player.Handle;
 		if (playerState == null)
@@ -266,17 +269,18 @@ public class CoopScript : Script
 			tethered = false;
 			return;
 		}
-		bool flag = CoopUtil.Pos(handle).DistanceTo(new Vector3(playerState.Px, playerState.Py, playerState.Pz)) <= CoopSettings.Num("HeatRadius", 20f) && !CoopUtil.Dead(handle) && !playerState.Has(1) && !Function.Call<bool>(Hash.IS_PLAYER_BEING_ARRESTED, handle2, true);
-		int num = Function.Call<int>(Hash.GET_PLAYER_WANTED_LEVEL, handle2);
+		float num = CoopUtil.Pos(handle).DistanceTo(new Vector3(playerState.Px, playerState.Py, playerState.Pz));
+		bool flag = num <= CoopSettings.Num("HeatRadius", 20f) && !CoopUtil.Dead(handle) && !playerState.Has(1) && !Function.Call<bool>(Hash.IS_PLAYER_BEING_ARRESTED, handle2, true);
+		int num2 = Function.Call<int>(Hash.GET_PLAYER_WANTED_LEVEL, handle2);
 		int wanted = playerState.Wanted;
-		bool num2 = flag && wanted > num && (!tethered || wanted > lastRemoteWanted);
+		bool flag2 = flag && wanted > num2 && (!tethered || wanted > lastRemoteWanted);
 		if (flag != tethered)
 		{
-			CoopUtil.Log(flag ? "heat tethered" : "heat untethered");
+			CoopUtil.Log((!flag) ? "heat untethered" : "heat tethered");
 		}
 		tethered = flag;
 		lastRemoteWanted = wanted;
-		if (num2)
+		if (flag2)
 		{
 			Function.Call(Hash.SET_PLAYER_WANTED_LEVEL, handle2, wanted, false);
 			Function.Call(Hash.SET_PLAYER_WANTED_LEVEL_NOW, handle2, false);
@@ -286,7 +290,7 @@ public class CoopScript : Script
 
 	private void Teleport()
 	{
-		PlayerState playerState = ((remote == null) ? null : remote.Latest);
+		PlayerState playerState = ((remote != null) ? remote.Latest : null);
 		if (playerState == null)
 		{
 			return;
@@ -333,7 +337,7 @@ public class CoopScript : Script
 			Function.Call(Hash.SET_ENTITY_HEADING, handle, playerState.Heading);
 		}
 		Function.Call(Hash.DO_SCREEN_FADE_IN, 400);
-		CoopUtil.Log("teleported to the other player" + (flag ? " (into their vehicle)" : (" at " + CoopUtil.Fmt(new Vector3(playerState.Px, playerState.Py, playerState.Pz)))));
+		CoopUtil.Log("teleported to the other player" + ((!flag) ? (" at " + CoopUtil.Fmt(new Vector3(playerState.Px, playerState.Py, playerState.Pz))) : " (into their vehicle)"));
 	}
 
 	private void Receive(int now)
@@ -343,7 +347,7 @@ public class CoopScript : Script
 			switch (item.Type)
 			{
 			case MsgType.Welcome:
-				CoopUtil.Msg("Co-op", "Connected", session.IsHost ? (item.Text + " joined.") : ("Joined " + item.Text + "."));
+				CoopUtil.Msg("Co-op", "Connected", (!session.IsHost) ? ("Joined " + item.Text + ".") : (item.Text + " joined."));
 				break;
 			case MsgType.Reject:
 				CoopUtil.Msg("Co-op", "Couldn't join", item.Text);
@@ -352,11 +356,11 @@ public class CoopScript : Script
 				DropRemote();
 				if (item.Text == "timeout")
 				{
-					CoopUtil.Msg("Co-op", "Connection lost", session.IsHost ? "Waiting for the other player to rejoin..." : "Trying to reconnect...");
+					CoopUtil.Msg("Co-op", "Connection lost", (!session.IsHost) ? "Trying to reconnect..." : "Waiting for the other player to rejoin...");
 				}
 				else
 				{
-					CoopUtil.Msg("Co-op", "Disconnected", session.IsHost ? "The other player left. Still hosting." : "The host ended the session.");
+					CoopUtil.Msg("Co-op", "Disconnected", (!session.IsHost) ? "The host ended the session." : "The other player left. Still hosting.");
 				}
 				if (!session.IsHost && item.Text != "timeout")
 				{
@@ -393,7 +397,7 @@ public class CoopScript : Script
 		if (flag)
 		{
 			OutputArgument outputArgument = new OutputArgument();
-			Vector3 vector = (Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument) ? outputArgument.GetResult<Vector3>() : AimPoint());
+			Vector3 vector = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument)) ? AimPoint() : outputArgument.GetResult<Vector3>());
 			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
 			session.Send(CoopSession.ShotPacket(weapon, vector.X, vector.Y, vector.Z));
 		}
@@ -530,6 +534,7 @@ public class CoopScript : Script
 				}
 			}
 		}
+		playerState.Freefall = (b & 0x10) == 0 && Function.Call<bool>(Hash.IS_PED_IN_PARACHUTE_FREE_FALL, me);
 		playerState.Flags = b;
 		return playerState;
 	}
@@ -663,7 +668,7 @@ public class CoopScript : Script
 	private void StartCall(int h, Contact c)
 	{
 		Function.Call(Hash.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME, "appcontacts");
-		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, true);
+		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, true, 1);
 		callScaleform = h;
 		calling = c;
 		DisplayCallUI(h, c.Name, "CELL_211");
@@ -686,7 +691,7 @@ public class CoopScript : Script
 
 	private static void DisplayCallUI(int h, string name, string statusLabel)
 	{
-		string text = (Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel) ? Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel) : "");
+		string text = ((!Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel)) ? string.Empty : Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel));
 		Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, h, "SET_DATA_SLOT");
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 4);
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 0);
@@ -710,7 +715,7 @@ public class CoopScript : Script
 	{
 		try
 		{
-			int num = Notification.Show("");
+			int num = Notification.Show(string.Empty);
 			Notification.Hide(num);
 			Notification.Hide(num - 1);
 		}
@@ -722,7 +727,7 @@ public class CoopScript : Script
 	private void ClosePhone()
 	{
 		StopDial();
-		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, false);
+		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, false, 1);
 		if (Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashFlashhand) != 0)
 		{
 			int num = PhoneMovie();

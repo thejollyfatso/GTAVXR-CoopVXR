@@ -20,11 +20,7 @@ public static class CoopSettings
 		get
 		{
 			string text = Str("Log", "true").ToLowerInvariant();
-			if (text != "false")
-			{
-				return text != "0";
-			}
-			return false;
+			return text != "false" && text != "0";
 		}
 	}
 
@@ -45,15 +41,15 @@ public static class CoopSettings
 				File.AppendAllText(path, "\r\n; ----- added by v0 -----\r\nTeleportContactName=Co-op Teleport\r\nTeleportContactIndex=0\r\n; shared wanted level when the two of you are this close (metres)\r\nHeatRadius=20\r\n; traffic, pedestrians and cops are shared within this distance of the other player (metres)\r\nWorldRadius=150\r\n; most peds and vehicles sent to the other player at once\r\nMaxPeds=40\r\nMaxVehicles=30\r\n");
 			}
 			string[] array = File.ReadAllLines(path);
-			for (int i = 0; i < array.Length; i++)
+			foreach (string text in array)
 			{
-				string text = array[i].Trim();
-				if (text.Length != 0 && text[0] != ';' && text[0] != '[')
+				string text2 = text.Trim();
+				if (text2.Length != 0 && text2[0] != ';' && text2[0] != '[')
 				{
-					int num = text.IndexOf('=');
+					int num = text2.IndexOf('=');
 					if (num > 0)
 					{
-						values[text.Substring(0, num).Trim().ToLowerInvariant()] = text.Substring(num + 1).Trim();
+						values[text2.Substring(0, num).Trim().ToLowerInvariant()] = text2.Substring(num + 1).Trim();
 					}
 				}
 			}
@@ -65,19 +61,13 @@ public static class CoopSettings
 
 	public static string Str(string key, string d)
 	{
-		if (!values.TryGetValue(key.ToLowerInvariant(), out var value) || value.Length <= 0)
-		{
-			return d;
-		}
-		return value;
+		string value;
+		return (!values.TryGetValue(key.ToLowerInvariant(), out value) || value.Length <= 0) ? d : value;
 	}
 
 	public static float Num(string key, float d)
 	{
-		if (!float.TryParse(Str(key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
-		{
-			return d;
-		}
-		return result;
+		float result;
+		return (!float.TryParse(Str(key, string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out result)) ? d : result;
 	}
 }

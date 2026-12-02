@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 104;
+	public const byte Protocol = 106;
 
 	private const ushort Magic = 22083;
 
@@ -187,18 +187,18 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 104)
+				if (m.Amount != 106)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)104 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)106 + ")."), from);
 					return;
 				}
-				bool num = !Connected;
+				bool flag = !Connected;
 				peer = from;
 				Connected = true;
 				PeerName = m.Text;
 				lastHeard = now;
 				Send(Welcome());
-				if (num)
+				if (flag)
 				{
 					Log("player joined: " + m.Text + " from " + from);
 					list.Add(new Msg
@@ -300,20 +300,24 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)104);
-		binaryWriter.Write(LocalName ?? "");
+		binaryWriter.Write((short)106);
+		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
 
 	private byte[] Welcome()
 	{
-		Begin(MsgType.Welcome, out var ms).Write(LocalName ?? "");
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Welcome, out ms);
+		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
 
 	private static byte[] Reject(string reason)
 	{
-		Begin(MsgType.Reject, out var ms).Write(reason);
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Reject, out ms);
+		binaryWriter.Write(reason);
 		return ms.ToArray();
 	}
 
@@ -419,69 +423,68 @@ public class CoopSession
 			{
 				return null;
 			}
-			Msg msg = new Msg
-			{
-				Type = (MsgType)binaryReader.ReadByte()
-			};
-			switch (msg.Type)
+			Msg msg = new Msg();
+			msg.Type = (MsgType)binaryReader.ReadByte();
+			Msg msg2 = msg;
+			switch (msg2.Type)
 			{
 			case MsgType.Hello:
-				msg.Amount = binaryReader.ReadInt16();
-				msg.Text = binaryReader.ReadString();
+				msg2.Amount = binaryReader.ReadInt16();
+				msg2.Text = binaryReader.ReadString();
 				break;
 			case MsgType.Welcome:
-				msg.Text = binaryReader.ReadString();
+				msg2.Text = binaryReader.ReadString();
 				break;
 			case MsgType.Reject:
-				msg.Text = binaryReader.ReadString();
+				msg2.Text = binaryReader.ReadString();
 				break;
 			case MsgType.State:
-				msg.State = PlayerState.Read(binaryReader);
+				msg2.State = PlayerState.Read(binaryReader);
 				break;
 			case MsgType.Shot:
-				msg.Weapon = binaryReader.ReadUInt32();
-				msg.X = binaryReader.ReadSingle();
-				msg.Y = binaryReader.ReadSingle();
-				msg.Z = binaryReader.ReadSingle();
+				msg2.Weapon = binaryReader.ReadUInt32();
+				msg2.X = binaryReader.ReadSingle();
+				msg2.Y = binaryReader.ReadSingle();
+				msg2.Z = binaryReader.ReadSingle();
 				break;
 			case MsgType.Damage:
-				msg.Amount = binaryReader.ReadInt16();
-				msg.Weapon = binaryReader.ReadUInt32();
+				msg2.Amount = binaryReader.ReadInt16();
+				msg2.Weapon = binaryReader.ReadUInt32();
 				break;
 			case MsgType.Entities:
 			{
 				int num = binaryReader.ReadByte();
 				int num2 = binaryReader.ReadByte();
-				msg.Peds = new List<PedRec>(num);
-				msg.Vehs = new List<VehRec>(num2);
+				msg2.Peds = new List<PedRec>(num);
+				msg2.Vehs = new List<VehRec>(num2);
 				for (int i = 0; i < num; i++)
 				{
-					msg.Peds.Add(PedRec.Read(binaryReader));
+					msg2.Peds.Add(PedRec.Read(binaryReader));
 				}
 				for (int j = 0; j < num2; j++)
 				{
-					msg.Vehs.Add(VehRec.Read(binaryReader));
+					msg2.Vehs.Add(VehRec.Read(binaryReader));
 				}
 				break;
 			}
 			case MsgType.EntityShot:
-				msg.Id = binaryReader.ReadInt32();
-				msg.Weapon = binaryReader.ReadUInt32();
-				msg.X = binaryReader.ReadSingle();
-				msg.Y = binaryReader.ReadSingle();
-				msg.Z = binaryReader.ReadSingle();
+				msg2.Id = binaryReader.ReadInt32();
+				msg2.Weapon = binaryReader.ReadUInt32();
+				msg2.X = binaryReader.ReadSingle();
+				msg2.Y = binaryReader.ReadSingle();
+				msg2.Z = binaryReader.ReadSingle();
 				break;
 			case MsgType.EntityDamage:
-				msg.Id = binaryReader.ReadInt32();
-				msg.Amount = binaryReader.ReadInt16();
-				msg.Weapon = binaryReader.ReadUInt32();
+				msg2.Id = binaryReader.ReadInt32();
+				msg2.Amount = binaryReader.ReadInt16();
+				msg2.Weapon = binaryReader.ReadUInt32();
 				break;
 			default:
 				return null;
 			case MsgType.Bye:
 				break;
 			}
-			return msg;
+			return msg2;
 		}
 		catch (Exception)
 		{

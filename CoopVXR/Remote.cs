@@ -41,13 +41,17 @@ public class Remote
 
 	private bool jumpWas;
 
+	private bool skyOn;
+
+	private int skyAt;
+
 	private int taskMode;
 
 	private int taskAt;
 
 	private uint weaponGiven;
 
-	private string appearance = "";
+	private string appearance = string.Empty;
 
 	private int waypoint;
 
@@ -68,29 +72,15 @@ public class Remote
 		get
 		{
 			PlayerState latest = Latest;
-			if (latest != null && veh != 0 && latest.Has(16) && !latest.Has(32))
-			{
-				return latest.VehId == VehicleId;
-			}
-			return false;
+			return latest != null && veh != 0 && latest.Has(16) && !latest.Has(32) && latest.VehId == VehicleId;
 		}
 	}
 
-	public PlayerState Latest
-	{
-		get
-		{
-			if (snaps.Count != 0)
-			{
-				return snaps[snaps.Count - 1].S;
-			}
-			return null;
-		}
-	}
+	public PlayerState Latest => (snaps.Count != 0) ? snaps[snaps.Count - 1].S : null;
 
 	public Remote(string name)
 	{
-		this.name = (string.IsNullOrEmpty(name) ? "Co-op player" : name);
+		this.name = ((!string.IsNullOrEmpty(name)) ? name : "Co-op player");
 	}
 
 	public void Push(PlayerState s, int now)
@@ -132,7 +122,7 @@ public class Remote
 		}
 		else
 		{
-			float num3 = ((snap2.At == snap.At) ? 1f : ((float)(t - snap.At) / (float)(snap2.At - snap.At)));
+			float num3 = ((snap2.At != snap.At) ? ((float)(t - snap.At) / (float)(snap2.At - snap.At)) : 1f);
 			pos = Vector3.Lerp(P(snap.S), P(snap2.S), num3);
 			vel = Vector3.Lerp(V(snap.S), V(snap2.S), num3);
 			heading = LerpAngle(snap.S.Heading, snap2.S.Heading, num3);
@@ -140,6 +130,18 @@ public class Remote
 			vrot = new Vector3(LerpAngle(snap.S.VRx, snap2.S.VRx, num3), LerpAngle(snap.S.VRy, snap2.S.VRy, num3), LerpAngle(snap.S.VRz, snap2.S.VRz, num3));
 			vvel = Vector3.Lerp(VV(snap.S), VV(snap2.S), num3);
 		}
+	}
+
+	private PlayerState ShownAt(int t)
+	{
+		for (int num = snaps.Count - 1; num >= 0; num--)
+		{
+			if (snaps[num].At <= t)
+			{
+				return snaps[num].S;
+			}
+		}
+		return snaps[0].S;
 	}
 
 	private static Vector3 P(PlayerState s)
@@ -189,6 +191,7 @@ public class Remote
 		{
 			if (ped != 0 && !deadShown)
 			{
+				EndSkydive();
 				if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, ped, false))
 				{
 					Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, ped, 0, 16);
@@ -211,6 +214,11 @@ public class Remote
 		ApplyAppearance(latest);
 		ApplyWeapon(latest.Weapon);
 		CheckHits(session);
+		bool flag = !latest.Has(16) && ShownAt(now - 100).Freefall;
+		if (!flag)
+		{
+			EndSkydive();
+		}
 		if ((!latest.Has(16) || latest.Has(32)) && veh != 0)
 		{
 			ReleaseVehicle();
@@ -232,7 +240,52 @@ public class Remote
 			Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, ped, 0, 16);
 			taskMode = 0;
 		}
-		MoveOnFoot(latest, pos, vel, heading, now);
+		if (flag)
+		{
+			Skydive(pos, vel, heading, now);
+		}
+		else
+		{
+			MoveOnFoot(latest, pos, vel, heading, now);
+		}
+	}
+
+	private void Skydive(Vector3 pos, Vector3 vel, float heading, int now)
+	{
+		if (!skyOn)
+		{
+			skyOn = true;
+			skyAt = now + 500;
+			Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped, false);
+			Function.Call(Hash.SET_PED_CAN_RAGDOLL, ped, false);
+			Function.Call(Hash.TASK_SKY_DIVE, ped, true);
+			taskMode = 0;
+			CoopUtil.Log("puppet skydiving");
+		}
+		else if (now >= skyAt)
+		{
+			skyAt = now + 500;
+			if (!Function.Call<bool>(Hash.IS_PED_IN_PARACHUTE_FREE_FALL, ped))
+			{
+				Function.Call(Hash.TASK_SKY_DIVE, ped, true);
+				CoopUtil.Log("puppet skydive restarted");
+			}
+		}
+		Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, ped, pos.X, pos.Y, pos.Z, false, false, false);
+		Function.Call(Hash.SET_ENTITY_HEADING, ped, heading);
+		Function.Call(Hash.SET_ENTITY_VELOCITY, ped, vel.X, vel.Y, vel.Z);
+	}
+
+	private void EndSkydive()
+	{
+		if (skyOn)
+		{
+			skyOn = false;
+			Function.Call(Hash.SET_ENTITY_HAS_GRAVITY, ped, true);
+			Function.Call(Hash.CLEAR_PED_TASKS_IMMEDIATELY, ped);
+			taskMode = 0;
+			CoopUtil.Log("puppet out of freefall");
+		}
 	}
 
 	private bool SpawnPed(int model, Vector3 at, float heading)
@@ -254,10 +307,11 @@ public class Remote
 		}
 		CoopUtil.Puppets.Add(ped);
 		pedModel = model;
-		appearance = "";
+		appearance = string.Empty;
 		appearanceFrom = null;
 		weaponGiven = 0u;
 		taskMode = 0;
+		skyOn = false;
 		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, ped, true, true);
 		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, ped, true);
 		Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, ped, 0, false);
@@ -284,14 +338,16 @@ public class Remote
 			return;
 		}
 		appearanceFrom = s;
-		string text = "";
+		string text = string.Empty;
 		for (int i = 0; i < 12; i++)
 		{
-			text = text + s.Draw[i] + "." + s.Tex[i] + ",";
+			string text2 = text;
+			text = text2 + s.Draw[i] + "." + s.Tex[i] + ",";
 		}
 		for (int j = 0; j < 3; j++)
 		{
-			text = text + s.PropIdx[j] + "." + s.PropTex[j] + ",";
+			string text2 = text;
+			text = text2 + s.PropIdx[j] + "." + s.PropTex[j] + ",";
 		}
 		if (text == appearance)
 		{
@@ -401,12 +457,12 @@ public class Remote
 		bool flag2 = num > 0.3f;
 		Vector3 vector3 = new Vector3(s.Ax, s.Ay, s.Az);
 		Vector3 vector4 = pos + new Vector3(vel.X, vel.Y, 0f) * 1f;
-		float num2 = ((num < 2.5f) ? 1f : ((num < 5.5f) ? 2f : 3f));
-		int num3 = ((!s.Has(8)) ? ((!flag2) ? 1 : 2) : (flag2 ? 4 : 3));
+		float num2 = ((num < 2.5f) ? 1f : ((!(num < 5.5f)) ? 3f : 2f));
+		int num3 = (s.Has(8) ? ((!flag2) ? 3 : 4) : ((!flag2) ? 1 : 2));
 		if (num3 != taskMode || now >= taskAt)
 		{
 			taskMode = num3;
-			taskAt = now + ((num3 == 1) ? 1000 : 300);
+			taskAt = now + ((num3 != 1) ? 300 : 1000);
 			switch (num3)
 			{
 			case 1:
@@ -478,10 +534,10 @@ public class Remote
 			Function.Call(Hash.SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, veh, true);
 			CoopUtil.Log("vehicle copy created: model " + s.VehModel);
 		}
-		int seat = s.Seat;
-		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, seat, false))
+		int num2 = s.Seat;
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, num2, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, num2, false))
 		{
-			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, seat);
+			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, num2);
 			taskMode = 0;
 		}
 		CoopUtil.RemoteDrivenVeh = veh;
@@ -555,6 +611,7 @@ public class Remote
 		CoopUtil.DeleteEntity(num);
 		ped = 0;
 		taskMode = 0;
+		skyOn = false;
 	}
 
 	public void Delete()

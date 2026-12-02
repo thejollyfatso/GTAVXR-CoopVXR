@@ -61,23 +61,22 @@ public class VehRec
 
 	public static VehRec Read(BinaryReader r)
 	{
-		return new VehRec
-		{
-			Id = r.ReadInt32(),
-			Model = r.ReadInt32(),
-			Px = r.ReadSingle(),
-			Py = r.ReadSingle(),
-			Pz = r.ReadSingle(),
-			Rx = r.ReadSingle(),
-			Ry = r.ReadSingle(),
-			Rz = r.ReadSingle(),
-			Vx = r.ReadSingle(),
-			Vy = r.ReadSingle(),
-			Vz = r.ReadSingle(),
-			Prim = r.ReadByte(),
-			Sec = r.ReadByte(),
-			Flags = r.ReadByte(),
-			Dmg = VehDamage.Read(r)
-		};
+		VehRec vehRec = new VehRec();
+		vehRec.Id = r.ReadInt32();
+		vehRec.Model = r.ReadInt32();
+		vehRec.Px = r.ReadSingle();
+		vehRec.Py = r.ReadSingle();
+		vehRec.Pz = r.ReadSingle();
+		vehRec.Rx = r.ReadSingle();
+		vehRec.Ry = r.ReadSingle();
+		vehRec.Rz = r.ReadSingle();
+		vehRec.Vx = r.ReadSingle();
+		vehRec.Vy = r.ReadSingle();
+		vehRec.Vz = r.ReadSingle();
+		vehRec.Prim = r.ReadByte();
+		vehRec.Sec = r.ReadByte();
+		vehRec.Flags = r.ReadByte();
+		vehRec.Dmg = VehDamage.Read(r);
+		return vehRec;
 	}
 }

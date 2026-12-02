@@ -28,14 +28,13 @@ public class VehDamage
 
 	public static VehDamage Read(BinaryReader r)
 	{
-		return new VehDamage
-		{
-			Engine = r.ReadInt16(),
-			Body = r.ReadInt16(),
-			Tyres = r.ReadByte(),
-			Windows = r.ReadByte(),
-			Doors = r.ReadByte(),
-			Dents = r.ReadBytes(8)
-		};
+		VehDamage vehDamage = new VehDamage();
+		vehDamage.Engine = r.ReadInt16();
+		vehDamage.Body = r.ReadInt16();
+		vehDamage.Tyres = r.ReadByte();
+		vehDamage.Windows = r.ReadByte();
+		vehDamage.Doors = r.ReadByte();
+		vehDamage.Dents = r.ReadBytes(8);
+		return vehDamage;
 	}
 }

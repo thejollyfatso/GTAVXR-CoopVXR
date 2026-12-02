@@ -64,24 +64,23 @@ public class PedRec
 
 	public static PedRec Read(BinaryReader r)
 	{
-		return new PedRec
-		{
-			Id = r.ReadInt32(),
-			Model = r.ReadInt32(),
-			Px = r.ReadSingle(),
-			Py = r.ReadSingle(),
-			Pz = r.ReadSingle(),
-			Vx = r.ReadSingle(),
-			Vy = r.ReadSingle(),
-			Vz = r.ReadSingle(),
-			Heading = r.ReadSingle(),
-			Health = r.ReadInt16(),
-			Flags = r.ReadByte(),
-			VehId = r.ReadInt32(),
-			Seat = r.ReadSByte(),
-			Weapon = r.ReadUInt32(),
-			Draw = r.ReadBytes(12),
-			Tex = r.ReadBytes(12)
-		};
+		PedRec pedRec = new PedRec();
+		pedRec.Id = r.ReadInt32();
+		pedRec.Model = r.ReadInt32();
+		pedRec.Px = r.ReadSingle();
+		pedRec.Py = r.ReadSingle();
+		pedRec.Pz = r.ReadSingle();
+		pedRec.Vx = r.ReadSingle();
+		pedRec.Vy = r.ReadSingle();
+		pedRec.Vz = r.ReadSingle();
+		pedRec.Heading = r.ReadSingle();
+		pedRec.Health = r.ReadInt16();
+		pedRec.Flags = r.ReadByte();
+		pedRec.VehId = r.ReadInt32();
+		pedRec.Seat = r.ReadSByte();
+		pedRec.Weapon = r.ReadUInt32();
+		pedRec.Draw = r.ReadBytes(12);
+		pedRec.Tex = r.ReadBytes(12);
+		return pedRec;
 	}
 }

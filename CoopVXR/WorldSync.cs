@@ -20,6 +20,8 @@ public class WorldSync
 
 		private int dentAt;
 
+		private bool entering;
+
 		public void Update(int now)
 		{
 			VehRec rec = Rec;
@@ -76,19 +78,29 @@ public class WorldSync
 				return;
 			}
 			int handle = Game.Player.Character.Handle;
-			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, Handle, -1, false) != handle && Handle != CoopUtil.RemoteDrivenVeh)
+			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, Handle, -1, false) == handle || Handle == CoopUtil.RemoteDrivenVeh)
+			{
+				return;
+			}
+			bool flag = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_TRYING_TO_ENTER, handle) == Handle;
+			if (flag != entering)
+			{
+				entering = flag;
+				CoopUtil.Log((!flag) ? "vehicle copy entry over" : "getting into a vehicle copy: sync paused");
+			}
+			if (!flag)
 			{
 				CoopUtil.FollowVehicle(Handle, pos, rot, vector);
 				CoopUtil.ApplyDamage(Handle, rec.Dmg, ref dentAt);
-				bool flag = (rec.Flags & 2) != 0;
-				if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, Handle))
+				bool flag2 = (rec.Flags & 2) != 0;
+				if (flag2 != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, Handle))
 				{
-					Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Handle, flag, true, true);
+					Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Handle, flag2, true, true);
 				}
-				bool flag2 = (rec.Flags & 4) != 0;
-				if (flag2 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, Handle))
+				bool flag3 = (rec.Flags & 4) != 0;
+				if (flag3 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, Handle))
 				{
-					Function.Call(Hash.SET_VEHICLE_SIREN, Handle, flag2);
+					Function.Call(Hash.SET_VEHICLE_SIREN, Handle, flag3);
 				}
 			}
 		}
@@ -128,7 +140,7 @@ public class WorldSync
 
 		private uint weapon;
 
-		private string look = "";
+		private string look = string.Empty;
 
 		public void Update(int id, WorldSync world, Remote remote, CoopSession session, int now)
 		{
@@ -154,7 +166,7 @@ public class WorldSync
 				{
 					return;
 				}
-				Handle = (flag2 ? Function.Call<int>(Hash.CREATE_PED_INSIDE_VEHICLE, num2, 4, rec.Model, (int)rec.Seat, false, true) : Function.Call<int>(Hash.CREATE_PED, 4, rec.Model, vector2.X, vector2.Y, vector2.Z, rec.Heading, false, true));
+				Handle = ((!flag2) ? Function.Call<int>(Hash.CREATE_PED, 4, rec.Model, vector2.X, vector2.Y, vector2.Z, rec.Heading, false, true) : Function.Call<int>(Hash.CREATE_PED_INSIDE_VEHICLE, num2, 4, rec.Model, (int)rec.Seat, false, true));
 				Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, rec.Model);
 				if (Handle == 0)
 				{
@@ -163,7 +175,7 @@ public class WorldSync
 				model = rec.Model;
 				deadShown = false;
 				weapon = 0u;
-				look = "";
+				look = string.Empty;
 				CoopUtil.Puppets.Add(Handle);
 				Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, Handle, true, true);
 				Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, Handle, true);
@@ -185,10 +197,11 @@ public class WorldSync
 				}
 				return;
 			}
-			string text = "";
+			string text = string.Empty;
 			for (int i = 0; i < 12; i++)
 			{
-				text = text + rec.Draw[i] + "." + rec.Tex[i] + ",";
+				string text2 = text;
+				text = text2 + rec.Draw[i] + "." + rec.Tex[i] + ",";
 			}
 			if (text != look)
 			{
@@ -244,7 +257,7 @@ public class WorldSync
 			if (flag4 && (now >= taskAt || !moving))
 			{
 				Vector3 vector5 = vector2 + new Vector3(vector.X, vector.Y, 0f);
-				float num5 = ((num4 < 2.5f) ? 1f : ((num4 < 5.5f) ? 2f : 3f));
+				float num5 = ((num4 < 2.5f) ? 1f : ((!(num4 < 5.5f)) ? 3f : 2f));
 				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector5.X, vector5.Y, vector5.Z, num5, -1, rec.Heading, 0f);
 				taskAt = now + 300;
 			}
@@ -340,7 +353,7 @@ public class WorldSync
 		}
 		Vector3 vector = new Vector3(playerState.Px, playerState.Py, playerState.Pz);
 		float num = CoopUtil.Pos(handle).DistanceTo(vector);
-		shared = (shared ? (num <= Radius + 20f) : (num <= Radius));
+		shared = ((!shared) ? (num <= Radius) : (num <= Radius + 20f));
 		for (int i = 0; i < sentPeds.Count; i++)
 		{
 			int num2 = sentPeds[i];
@@ -368,11 +381,14 @@ public class WorldSync
 		int max2 = (int)CoopSettings.Num("MaxVehicles", 30f);
 		List<int> list2 = new List<int>();
 		List<int> list3 = new List<int>();
-		List<int> list4 = new List<int> { handle, remote.PedHandle };
+		List<int> list4 = new List<int>();
+		list4.Add(handle);
+		list4.Add(remote.PedHandle);
+		List<int> list5 = list4;
 		float num4 = Radius * Radius;
-		for (int j = 0; j < list4.Count && j < 16; j++)
+		for (int j = 0; j < list5.Count && j < 16; j++)
 		{
-			int num5 = list4[j];
+			int num5 = list5[j];
 			if (!CoopUtil.Exists(num5))
 			{
 				continue;
@@ -389,9 +405,9 @@ public class WorldSync
 				if (!list3.Contains(item2))
 				{
 					list3.Add(item2);
-					if (list4.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num4)
+					if (list5.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num4)
 					{
-						list4.Add(item2);
+						list5.Add(item2);
 					}
 				}
 			}
@@ -403,7 +419,7 @@ public class WorldSync
 				list3.Add(item3);
 			}
 		}
-		List<VehRec> list5 = new List<VehRec>();
+		List<VehRec> list6 = new List<VehRec>();
 		HashSet<int> hashSet = new HashSet<int>();
 		foreach (int item4 in Nearest(list2, vector, max2))
 		{
@@ -416,7 +432,7 @@ public class WorldSync
 			{
 				continue;
 			}
-			list5.Add(VehRecord(item4));
+			list6.Add(VehRecord(item4));
 			hashSet.Add(item4);
 			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item4);
 			for (int k = -1; k < num7; k++)
@@ -428,7 +444,7 @@ public class WorldSync
 				}
 			}
 		}
-		List<PedRec> list6 = new List<PedRec>();
+		List<PedRec> list7 = new List<PedRec>();
 		foreach (int item5 in Nearest(list3, vector, max))
 		{
 			if (item5 != handle && !CoopUtil.Puppets.Contains(item5) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item5) && (isHost || JoinerOwnsPed(item5)))
@@ -436,12 +452,12 @@ public class WorldSync
 				PedRec pedRec = PedRecord(item5, num3, remote, hashSet);
 				if (pedRec != null)
 				{
-					list6.Add(pedRec);
+					list7.Add(pedRec);
 					sentPeds.Add(item5);
 				}
 			}
 		}
-		foreach (byte[] item6 in CoopSession.EntityPackets(list6, list5))
+		foreach (byte[] item6 in CoopSession.EntityPackets(list7, list6))
 		{
 			session.Send(item6);
 		}
@@ -479,20 +495,12 @@ public class WorldSync
 	private static bool IsLaw(int ped)
 	{
 		int num = Function.Call<int>(Hash.GET_PED_TYPE, ped);
-		if (num != 6 && num != 27)
-		{
-			return num == 29;
-		}
-		return true;
+		return num == 6 || num == 27 || num == 29;
 	}
 
 	private static bool JoinerOwnsPed(int h)
 	{
-		if (!Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, h))
-		{
-			return IsLaw(h);
-		}
-		return true;
+		return Function.Call<bool>(Hash.IS_ENTITY_A_MISSION_ENTITY, h) || IsLaw(h);
 	}
 
 	private static bool JoinerOwnsVehicle(int h)
@@ -506,37 +514,31 @@ public class WorldSync
 			return true;
 		}
 		int num = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, h, -1, false);
-		if (num != 0)
-		{
-			return IsLaw(num);
-		}
-		return false;
+		return num != 0 && IsLaw(num);
 	}
 
 	private static VehRec VehRecord(int h)
 	{
-		VehRec obj = new VehRec
-		{
-			Id = h,
-			Model = Function.Call<int>(Hash.GET_ENTITY_MODEL, h)
-		};
+		VehRec vehRec = new VehRec();
+		vehRec.Id = h;
+		vehRec.Model = Function.Call<int>(Hash.GET_ENTITY_MODEL, h);
 		Vector3 vector = CoopUtil.Pos(h);
 		Vector3 vector2 = Function.Call<Vector3>(Hash.GET_ENTITY_ROTATION, h, 2);
 		Vector3 vector3 = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, h);
-		obj.Px = vector.X;
-		obj.Py = vector.Y;
-		obj.Pz = vector.Z;
-		obj.Rx = vector2.X;
-		obj.Ry = vector2.Y;
-		obj.Rz = vector2.Z;
-		obj.Vx = vector3.X;
-		obj.Vy = vector3.Y;
-		obj.Vz = vector3.Z;
+		vehRec.Px = vector.X;
+		vehRec.Py = vector.Y;
+		vehRec.Pz = vector.Z;
+		vehRec.Rx = vector2.X;
+		vehRec.Ry = vector2.Y;
+		vehRec.Rz = vector2.Z;
+		vehRec.Vx = vector3.X;
+		vehRec.Vy = vector3.Y;
+		vehRec.Vz = vector3.Z;
 		OutputArgument outputArgument = new OutputArgument();
 		OutputArgument outputArgument2 = new OutputArgument();
 		Function.Call(Hash.GET_VEHICLE_COLOURS, h, outputArgument, outputArgument2);
-		obj.Prim = (byte)outputArgument.GetResult<int>();
-		obj.Sec = (byte)outputArgument2.GetResult<int>();
+		vehRec.Prim = (byte)outputArgument.GetResult<int>();
+		vehRec.Sec = (byte)outputArgument2.GetResult<int>();
 		byte b = 0;
 		if (CoopUtil.Dead(h))
 		{
@@ -550,9 +552,9 @@ public class WorldSync
 		{
 			b |= 4;
 		}
-		obj.Flags = b;
-		obj.Dmg = CoopUtil.ReadDamage(h);
-		return obj;
+		vehRec.Flags = b;
+		vehRec.Dmg = CoopUtil.ReadDamage(h);
+		return vehRec;
 	}
 
 	private static PedRec PedRecord(int h, int myVeh, Remote remote, HashSet<int> sentVehs)
@@ -750,7 +752,7 @@ public class WorldSync
 			Function.Call(Hash.SET_CREATE_RANDOM_COPS, !flag);
 			Function.Call(Hash.SET_CREATE_RANDOM_COPS_NOT_ON_SCENARIOS, !flag);
 			Function.Call(Hash.SET_CREATE_RANDOM_COPS_ON_SCENARIOS, !flag);
-			CoopUtil.Log(flag ? "shared area: own traffic and pedestrians off" : "shared area left: own traffic and pedestrians back");
+			CoopUtil.Log((!flag) ? "shared area left: own traffic and pedestrians back" : "shared area: own traffic and pedestrians off");
 		}
 	}
 
@@ -758,21 +760,23 @@ public class WorldSync
 	{
 		int handle = Game.Player.Character.Handle;
 		int num = (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false) ? Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, handle, false) : 0);
-		List<int> list = new List<int> { handle };
+		List<int> list = new List<int>();
+		list.Add(handle);
+		List<int> list2 = list;
 		foreach (NpcPuppet value in peds.Values)
 		{
-			if (list.Count >= 16)
+			if (list2.Count >= 16)
 			{
 				break;
 			}
 			if (value.Handle != 0)
 			{
-				list.Add(value.Handle);
+				list2.Add(value.Handle);
 			}
 		}
-		List<int> list2 = new List<int>();
 		List<int> list3 = new List<int>();
-		foreach (int item in list)
+		List<int> list4 = new List<int>();
+		foreach (int item in list2)
 		{
 			if (!CoopUtil.Exists(item))
 			{
@@ -780,27 +784,27 @@ public class WorldSync
 			}
 			foreach (int item2 in CoopUtil.NearbyPeds(item))
 			{
-				if (!list2.Contains(item2))
+				if (!list3.Contains(item2))
 				{
-					list2.Add(item2);
+					list3.Add(item2);
 				}
 			}
 			foreach (int item3 in CoopUtil.NearbyVehicles(item))
 			{
-				if (!list3.Contains(item3))
+				if (!list4.Contains(item3))
 				{
-					list3.Add(item3);
+					list4.Add(item3);
 				}
 			}
 		}
-		foreach (int item4 in list2)
+		foreach (int item4 in list3)
 		{
 			if (item4 != handle && !CoopUtil.Puppets.Contains(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4) && !JoinerOwnsPed(item4) && (num == 0 || !Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, item4, num, false)))
 			{
 				CoopUtil.DeleteEntity(item4);
 			}
 		}
-		foreach (int item5 in list3)
+		foreach (int item5 in list4)
 		{
 			if (item5 == num || CoopUtil.Puppets.Contains(item5) || JoinerOwnsVehicle(item5) || kept.Contains(item5))
 			{
