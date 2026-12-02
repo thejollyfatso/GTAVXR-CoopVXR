@@ -29,7 +29,7 @@ public class Remote
 
 	private int pedModel;
 
-	private Blip blip;
+	private int blip;
 
 	private int veh;
 
@@ -47,13 +47,15 @@ public class Remote
 
 	private string appearance = "";
 
-	private Blip waypoint;
+	private int waypoint;
 
 	private float wpX;
 
 	private float wpY;
 
 	private PlayerState appearanceFrom;
+
+	public int PedHandle => ped;
 
 	public int VehicleHandle => veh;
 
@@ -261,17 +263,10 @@ public class Remote
 		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, ped, 5000);
 		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, ped, CoopUtil.PeerGroup());
-		try
-		{
-			Entity entity = Entity.FromHandle(ped);
-			blip = entity.AddBlip();
-			Function.Call(Hash.SET_BLIP_COLOUR, blip.Handle, 3);
-			Function.Call(Hash.SHOW_HEADING_INDICATOR_ON_BLIP, blip.Handle, true);
-			blip.Name = name;
-		}
-		catch (Exception)
-		{
-		}
+		blip = Function.Call<int>(Hash.ADD_BLIP_FOR_ENTITY, ped);
+		Function.Call(Hash.SET_BLIP_COLOUR, blip, 3);
+		Function.Call(Hash.SHOW_HEADING_INDICATOR_ON_BLIP, blip, true);
+		CoopUtil.NameBlip(blip, name);
 		CoopUtil.Log("puppet created at " + CoopUtil.Fmt(at));
 		return true;
 	}
@@ -365,46 +360,16 @@ public class Remote
 	{
 		if (!s.Has(128))
 		{
-			if (waypoint != null)
-			{
-				try
-				{
-					waypoint.Delete();
-				}
-				catch (Exception)
-				{
-				}
-				waypoint = null;
-			}
+			CoopUtil.RemoveBlip(ref waypoint);
 		}
-		else
+		else if (waypoint == 0 || !(Math.Abs(wpX - s.Wx) < 1f) || !(Math.Abs(wpY - s.Wy) < 1f))
 		{
-			if (waypoint != null && Math.Abs(wpX - s.Wx) < 1f && Math.Abs(wpY - s.Wy) < 1f)
-			{
-				return;
-			}
-			if (waypoint != null)
-			{
-				try
-				{
-					waypoint.Delete();
-				}
-				catch (Exception)
-				{
-				}
-			}
+			CoopUtil.RemoveBlip(ref waypoint);
 			wpX = s.Wx;
 			wpY = s.Wy;
-			try
-			{
-				waypoint = World.CreateBlip(new Vector3(wpX, wpY, 0f));
-				Function.Call(Hash.SET_BLIP_COLOUR, waypoint.Handle, 3);
-				waypoint.Name = name + "'s waypoint";
-			}
-			catch (Exception)
-			{
-				waypoint = null;
-			}
+			waypoint = Function.Call<int>(Hash.ADD_BLIP_FOR_COORD, wpX, wpY, 0f);
+			Function.Call(Hash.SET_BLIP_COLOUR, waypoint, 3);
+			CoopUtil.NameBlip(waypoint, name + "'s waypoint");
 		}
 	}
 
@@ -556,11 +521,7 @@ public class Remote
 		CoopUtil.Puppets.Remove(veh);
 		if (veh != 0 && CoopUtil.Exists(veh))
 		{
-			Entity entity = Entity.FromHandle(veh);
-			if (entity != null)
-			{
-				entity.MarkAsNoLongerNeeded();
-			}
+			CoopUtil.Release(veh);
 		}
 		veh = 0;
 		VehicleId = 0;
@@ -568,17 +529,7 @@ public class Remote
 
 	private void DeletePed()
 	{
-		if (blip != null)
-		{
-			try
-			{
-				blip.Delete();
-			}
-			catch (Exception)
-			{
-			}
-			blip = null;
-		}
+		CoopUtil.RemoveBlip(ref blip);
 		CoopUtil.Puppets.Remove(ped);
 		CoopUtil.DeleteEntity(ped);
 		ped = 0;
@@ -588,17 +539,7 @@ public class Remote
 	public void Delete()
 	{
 		DeletePed();
-		if (waypoint != null)
-		{
-			try
-			{
-				waypoint.Delete();
-			}
-			catch (Exception)
-			{
-			}
-			waypoint = null;
-		}
+		CoopUtil.RemoveBlip(ref waypoint);
 		CoopUtil.Puppets.Remove(veh);
 		if (veh != 0)
 		{

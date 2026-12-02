@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using GTA;
+using System.Runtime.InteropServices;
 using GTA.Math;
 using GTA.Native;
 using GTA.UI;
@@ -11,6 +11,8 @@ public static class CoopUtil
 	public static readonly HashSet<int> Puppets = new HashSet<int>();
 
 	private static int peerGroup;
+
+	private const int NearbyMax = 64;
 
 	public static void FollowVehicle(int veh, Vector3 pos, Vector3 rot, Vector3 vel)
 	{
@@ -149,21 +151,81 @@ public static class CoopUtil
 
 	public static void DeleteEntity(int h)
 	{
-		if (!Exists(h))
+		if (Exists(h))
 		{
-			return;
+			Function.Call(Hash.FREEZE_ENTITY_POSITION, h, false);
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, true, true);
+			Function.Call(Hash.DELETE_ENTITY, new OutputArgument(h));
 		}
+	}
+
+	public static void Release(int h)
+	{
+		if (Exists(h))
+		{
+			Function.Call(Hash.SET_ENTITY_AS_NO_LONGER_NEEDED, new OutputArgument(h));
+		}
+	}
+
+	public static void NameBlip(int blip, string text)
+	{
+		Function.Call(Hash.BEGIN_TEXT_COMMAND_SET_BLIP_NAME, "STRING");
+		Function.Call(Hash.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, text);
+		Function.Call(Hash.END_TEXT_COMMAND_SET_BLIP_NAME, blip);
+	}
+
+	public static void RemoveBlip(ref int blip)
+	{
+		if (blip != 0 && Function.Call<bool>(Hash.DOES_BLIP_EXIST, blip))
+		{
+			Function.Call(Hash.REMOVE_BLIP, new OutputArgument(blip));
+		}
+		blip = 0;
+	}
+
+	public static List<int> NearbyPeds(int ped)
+	{
+		return Nearby(ped, peds: true);
+	}
+
+	public static List<int> NearbyVehicles(int ped)
+	{
+		return Nearby(ped, peds: false);
+	}
+
+	private static List<int> Nearby(int ped, bool peds)
+	{
+		List<int> list = new List<int>();
+		IntPtr intPtr = Marshal.AllocHGlobal(520);
 		try
 		{
-			Entity entity = Entity.FromHandle(h);
-			if (entity != null)
+			for (int i = 0; i <= 64; i++)
 			{
-				entity.IsPositionFrozen = false;
-				entity.Delete();
+				Marshal.WriteInt64(intPtr, i * 8, 0L);
 			}
+			Marshal.WriteInt64(intPtr, 0, 64L);
+			int num = (peds ? Function.Call<int>(Hash.GET_PED_NEARBY_PEDS, ped, intPtr, -1) : Function.Call<int>(Hash.GET_PED_NEARBY_VEHICLES, ped, intPtr));
+			if (num < 0)
+			{
+				num = 0;
+			}
+			if (num > 64)
+			{
+				num = 64;
+			}
+			for (int j = 0; j < num; j++)
+			{
+				int num2 = Marshal.ReadInt32(intPtr, (j + 1) * 8);
+				if (num2 != 0 && !list.Contains(num2))
+				{
+					list.Add(num2);
+				}
+			}
+			return list;
 		}
-		catch (Exception)
+		finally
 		{
+			Marshal.FreeHGlobal(intPtr);
 		}
 	}
 }

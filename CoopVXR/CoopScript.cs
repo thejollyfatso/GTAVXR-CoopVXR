@@ -16,7 +16,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.1";
+	public const string Version = "v0.2";
 
 	private const int SendEveryMs = 50;
 
@@ -97,7 +97,7 @@ public class CoopScript : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.1, contacts " + text);
+		CoopUtil.Log("loaded v0.2, contacts " + text);
 	}
 
 	private string Request(int kind)
@@ -409,9 +409,12 @@ public class CoopScript : Script
 
 	private static Vector3 AimPoint()
 	{
-		Vector3 position = GameplayCamera.Position;
-		Vector3 direction = GameplayCamera.Direction;
-		return position + direction * 30f;
+		Vector3 vector = Function.Call<Vector3>(Hash.GET_GAMEPLAY_CAM_COORD);
+		Vector3 vector2 = Function.Call<Vector3>(Hash.GET_GAMEPLAY_CAM_ROT, 2);
+		double num = (double)vector2.X * Math.PI / 180.0;
+		double num2 = (double)vector2.Z * Math.PI / 180.0;
+		Vector3 vector3 = new Vector3((float)((0.0 - Math.Sin(num2)) * Math.Cos(num)), (float)(Math.Cos(num2) * Math.Cos(num)), (float)Math.Sin(num));
+		return vector + vector3 * 30f;
 	}
 
 	private PlayerState Capture(int me, int now)
