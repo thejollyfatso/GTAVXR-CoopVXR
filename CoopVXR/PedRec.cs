@@ -8,6 +8,12 @@ public class PedRec
 
 	public const byte FShooting = 4;
 
+	public const byte FRagdoll = 16;
+
+	public const byte FNoMigrate = 32;
+
+	public const byte FYourPed = 64;
+
 	public int Id;
 
 	public int Model;

@@ -11,5 +11,7 @@ public enum MsgType : byte
 	EntityShot,
 	EntityDamage,
 	Money,
-	Relay
+	Relay,
+	Claim,
+	Handover
 }

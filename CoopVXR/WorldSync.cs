@@ -6,6 +6,20 @@ using GTA.Native;
 
 public class WorldSync
 {
+	private class Borrowed
+	{
+		public int Local;
+
+		public int DeadSince;
+	}
+
+	private class Pending
+	{
+		public int Key;
+
+		public int At;
+	}
+
 	public class VehPuppet
 	{
 		public VehRec Rec;
@@ -130,6 +144,8 @@ public class WorldSync
 
 		public int Handle;
 
+		public HandState LentState;
+
 		private int model;
 
 		private int taskAt;
@@ -138,9 +154,22 @@ public class WorldSync
 
 		private bool moving;
 
+		private bool ragdollShown;
+
 		private uint weapon;
 
 		private string look = string.Empty;
+
+		public void Adopt(int handle, PedRec rec, int now)
+		{
+			Handle = handle;
+			Rec = rec;
+			Seen = now;
+			model = rec.Model;
+			deadShown = false;
+			weapon = 0u;
+			look = string.Empty;
+		}
 
 		public void Update(int id, WorldSync world, Remote remote, CoopSession session, int now)
 		{
@@ -157,7 +186,7 @@ public class WorldSync
 			int num2 = (flag2 ? world.VehicleFor(rec, remote) : 0);
 			if (Handle == 0)
 			{
-				if (flag || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
+				if (LentState != null || flag || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
 				{
 					return;
 				}
@@ -176,17 +205,7 @@ public class WorldSync
 				deadShown = false;
 				weapon = 0u;
 				look = string.Empty;
-				CoopUtil.Puppets.Add(Handle);
-				Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, Handle, true, true);
-				Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, Handle, true);
-				Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, Handle, 0, false);
-				Function.Call(Hash.SET_PED_CAN_RAGDOLL, Handle, false);
-				Function.Call(Hash.SET_PED_SUFFERS_CRITICAL_HITS, Handle, false);
-				Function.Call(Hash.SET_PED_DIES_WHEN_INJURED, Handle, false);
-				Function.Call(Hash.SET_PED_KEEP_TASK, Handle, true);
-				Function.Call(Hash.SET_ENTITY_MAX_HEALTH, Handle, 5000);
-				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
-				Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, Handle, CoopUtil.PeerGroup());
+				MakePuppet(Handle);
 			}
 			if (flag)
 			{
@@ -251,6 +270,23 @@ public class WorldSync
 				Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, Handle, vector2.X, vector2.Y, vector2.Z, false, false, false);
 				Function.Call(Hash.SET_ENTITY_HEADING, Handle, rec.Heading);
 				return;
+			}
+			if ((rec.Flags & 0x10) != 0)
+			{
+				Function.Call(Hash.SET_PED_CAN_RAGDOLL, Handle, true);
+				if (!Function.Call<bool>(Hash.IS_PED_RAGDOLL, Handle))
+				{
+					Function.Call(Hash.SET_PED_TO_RAGDOLL, Handle, 1000, 1000, 0, false, false, false);
+				}
+				Function.Call(Hash.RESET_PED_RAGDOLL_TIMER, Handle);
+				ragdollShown = true;
+				moving = false;
+				return;
+			}
+			if (ragdollShown)
+			{
+				ragdollShown = false;
+				Function.Call(Hash.SET_PED_CAN_RAGDOLL, Handle, false);
 			}
 			float num4 = new Vector2(vector.X, vector.Y).Length();
 			bool flag4 = num4 > 0.3f;
@@ -320,6 +356,26 @@ public class WorldSync
 
 	private const int HeadBone = 31086;
 
+	private const float Margin = 5f;
+
+	private const float ContactRadius = 1.2f;
+
+	private const float TouchRadius = 1.5f;
+
+	private const int ClaimsPerTick = 4;
+
+	private const int HandoverDelayMs = 150;
+
+	private const int ClaimTimeoutMs = 1000;
+
+	private const int CooldownMs = 3000;
+
+	private const int TieMs = 500;
+
+	private const int EngagedMs = 3000;
+
+	private const int DeadReturnMs = 30000;
+
 	private readonly Dictionary<int, NpcPuppet> peds = new Dictionary<int, NpcPuppet>();
 
 	private readonly Dictionary<int, VehPuppet> vehs = new Dictionary<int, VehPuppet>();
@@ -334,7 +390,23 @@ public class WorldSync
 
 	private bool dispatchOff;
 
+	private bool isHost;
+
 	private readonly List<int> kept = new List<int>();
+
+	private readonly Dictionary<int, NpcPuppet> lent = new Dictionary<int, NpcPuppet>();
+
+	private readonly Dictionary<int, Borrowed> borrowed = new Dictionary<int, Borrowed>();
+
+	private readonly Dictionary<int, int> borrowedByLocal = new Dictionary<int, int>();
+
+	private readonly Dictionary<int, int> touched = new Dictionary<int, int>();
+
+	private readonly Dictionary<int, int> cooldown = new Dictionary<int, int>();
+
+	private readonly Dictionary<int, int> claimsOut = new Dictionary<int, int>();
+
+	private readonly List<Pending> pendingOut = new List<Pending>();
 
 	public const byte FYourVehicle = 8;
 
@@ -344,6 +416,7 @@ public class WorldSync
 
 	public void Send(int now, CoopSession session, Remote remote, bool isHost)
 	{
+		this.isHost = isHost;
 		PlayerState playerState = remote?.Latest;
 		int handle = Game.Player.Character.Handle;
 		if (playerState == null)
@@ -353,7 +426,12 @@ public class WorldSync
 		}
 		Vector3 vector = new Vector3(playerState.Px, playerState.Py, playerState.Pz);
 		float num = CoopUtil.Pos(handle).DistanceTo(vector);
+		bool flag = shared;
 		shared = ((!shared) ? (num <= Radius) : (num <= Radius + 20f));
+		if (flag && !shared && !isHost && borrowed.Count > 0)
+		{
+			ReturnAll(session, now, "apart");
+		}
 		for (int i = 0; i < sentPeds.Count; i++)
 		{
 			int num2 = sentPeds[i];
@@ -362,7 +440,9 @@ public class WorldSync
 				OutputArgument outputArgument = new OutputArgument();
 				Vector3 vector2 = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, num2, outputArgument)) ? (CoopUtil.Pos(num2) + Function.Call<Vector3>(Hash.GET_ENTITY_FORWARD_VECTOR, num2) * 30f) : outputArgument.GetResult<Vector3>());
 				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, num2);
-				session.Send(CoopSession.EntityShotPacket(num2, weapon, vector2.X, vector2.Y, vector2.Z));
+				int value;
+				bool flag2 = borrowedByLocal.TryGetValue(num2, out value);
+				session.Send(CoopSession.EntityShotPacket((!flag2) ? num2 : value, flag2, weapon, vector2.X, vector2.Y, vector2.Z));
 			}
 		}
 		if (now < nextSend)
@@ -377,35 +457,43 @@ public class WorldSync
 			return;
 		}
 		int num3 = (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false) ? Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, handle, false) : 0);
-		int max = (int)CoopSettings.Num("MaxPeds", 40f);
-		int max2 = (int)CoopSettings.Num("MaxVehicles", 30f);
+		int num4 = (int)CoopSettings.Num("MaxPeds", 40f);
+		int max = (int)CoopSettings.Num("MaxVehicles", 30f);
+		try
+		{
+			Migrate(now, session, handle, num3, vector, list);
+		}
+		catch (Exception ex)
+		{
+			CoopUtil.Log("ownership error: " + ex.GetType().Name + ": " + ex.Message);
+		}
 		List<int> list2 = new List<int>();
 		List<int> list3 = new List<int>();
 		List<int> list4 = new List<int>();
 		list4.Add(handle);
 		list4.Add(remote.PedHandle);
 		List<int> list5 = list4;
-		float num4 = Radius * Radius;
+		float num5 = Radius * Radius;
 		for (int j = 0; j < list5.Count && j < 16; j++)
 		{
-			int num5 = list5[j];
-			if (!CoopUtil.Exists(num5))
+			int num6 = list5[j];
+			if (!CoopUtil.Exists(num6))
 			{
 				continue;
 			}
-			foreach (int item in CoopUtil.NearbyVehicles(num5))
+			foreach (int item in CoopUtil.NearbyVehicles(num6))
 			{
 				if (!list2.Contains(item))
 				{
 					list2.Add(item);
 				}
 			}
-			foreach (int item2 in CoopUtil.NearbyPeds(num5))
+			foreach (int item2 in CoopUtil.NearbyPeds(num6))
 			{
 				if (!list3.Contains(item2))
 				{
 					list3.Add(item2);
-					if (list5.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num4)
+					if (list5.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num5)
 					{
 						list5.Add(item2);
 					}
@@ -421,45 +509,73 @@ public class WorldSync
 		}
 		List<VehRec> list6 = new List<VehRec>();
 		HashSet<int> hashSet = new HashSet<int>();
-		foreach (int item4 in Nearest(list2, vector, max2))
+		foreach (int item4 in Nearest(list2, vector, max))
 		{
 			if (item4 == num3 || CoopUtil.Puppets.Contains(item4) || (!isHost && !JoinerOwnsVehicle(item4)))
 			{
 				continue;
 			}
-			int num6 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, -1, false);
-			if (num6 != 0 && CoopUtil.Puppets.Contains(num6))
+			int num7 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, -1, false);
+			if (num7 != 0 && CoopUtil.Puppets.Contains(num7))
 			{
 				continue;
 			}
 			list6.Add(VehRecord(item4));
 			hashSet.Add(item4);
-			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item4);
-			for (int k = -1; k < num7; k++)
+			int num8 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item4);
+			for (int k = -1; k < num8; k++)
 			{
-				int num8 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, k, false);
-				if (num8 != 0 && !list3.Contains(num8))
+				int num9 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, k, false);
+				if (num9 != 0 && !list3.Contains(num9))
 				{
-					list3.Add(num8);
+					list3.Add(num9);
 				}
 			}
 		}
 		List<PedRec> list7 = new List<PedRec>();
-		foreach (int item5 in Nearest(list3, vector, max))
+		foreach (KeyValuePair<int, Borrowed> item5 in borrowed)
 		{
-			if (item5 != handle && !CoopUtil.Puppets.Contains(item5) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item5) && (isHost || JoinerOwnsPed(item5)))
+			if (list7.Count >= num4)
 			{
-				PedRec pedRec = PedRecord(item5, num3, remote, hashSet);
+				break;
+			}
+			int local = item5.Value.Local;
+			if (CoopUtil.Exists(local))
+			{
+				PedRec pedRec = PedRecord(local, num3, remote, hashSet);
 				if (pedRec != null)
 				{
+					pedRec.Id = item5.Key;
+					pedRec.Flags |= 64;
 					list7.Add(pedRec);
-					sentPeds.Add(item5);
+					sentPeds.Add(local);
 				}
 			}
 		}
-		foreach (byte[] item6 in CoopSession.EntityPackets(list7, list6))
+		foreach (int item6 in Nearest(list3, vector, num4))
 		{
-			session.Send(item6);
+			if (list7.Count >= num4)
+			{
+				break;
+			}
+			if (item6 == handle || CoopUtil.Puppets.Contains(item6) || borrowedByLocal.ContainsKey(item6) || Function.Call<bool>(Hash.IS_PED_A_PLAYER, item6) || (!isHost && !JoinerOwnsPed(item6)))
+			{
+				continue;
+			}
+			PedRec pedRec2 = PedRecord(item6, num3, remote, hashSet);
+			if (pedRec2 != null)
+			{
+				if (!isHost || JoinerOwnsPed(item6))
+				{
+					pedRec2.Flags |= 32;
+				}
+				list7.Add(pedRec2);
+				sentPeds.Add(item6);
+			}
+		}
+		foreach (byte[] item7 in CoopSession.EntityPackets(list7, list6))
+		{
+			session.Send(item7);
 		}
 	}
 
@@ -559,6 +675,35 @@ public class WorldSync
 
 	private static PedRec PedRecord(int h, int myVeh, Remote remote, HashSet<int> sentVehs)
 	{
+		PedRec pedRec = BasicRecord(h);
+		if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, h, false))
+		{
+			int num = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, h, false);
+			if (num != 0)
+			{
+				int num2 = CoopUtil.OwnerOf(num);
+				if (num2 != 0)
+				{
+					pedRec.Flags |= 10;
+					pedRec.VehId = num2;
+				}
+				else
+				{
+					if (num != myVeh && !sentVehs.Contains(num))
+					{
+						return null;
+					}
+					pedRec.Flags |= 2;
+					pedRec.VehId = num;
+				}
+				pedRec.Seat = (sbyte)CoopUtil.SeatOf(num, h);
+			}
+		}
+		return pedRec;
+	}
+
+	private static PedRec BasicRecord(int h)
+	{
 		PedRec pedRec = new PedRec();
 		pedRec.Id = h;
 		pedRec.Model = Function.Call<int>(Hash.GET_ENTITY_MODEL, h);
@@ -578,28 +723,9 @@ public class WorldSync
 		{
 			b |= 1;
 		}
-		if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, h, false))
+		if (Function.Call<bool>(Hash.IS_PED_RAGDOLL, h))
 		{
-			int num = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, h, false);
-			if (num != 0)
-			{
-				int num2 = CoopUtil.OwnerOf(num);
-				if (num2 != 0)
-				{
-					b |= 0xA;
-					pedRec.VehId = num2;
-				}
-				else
-				{
-					if (num != myVeh && !sentVehs.Contains(num))
-					{
-						return null;
-					}
-					b |= 2;
-					pedRec.VehId = num;
-				}
-				pedRec.Seat = (sbyte)CoopUtil.SeatOf(num, h);
-			}
+			b |= 0x10;
 		}
 		for (int i = 0; i < 12; i++)
 		{
@@ -608,6 +734,508 @@ public class WorldSync
 		}
 		pedRec.Flags = b;
 		return pedRec;
+	}
+
+	private bool Recently(Dictionary<int, int> d, int key, int ms, int now)
+	{
+		int value;
+		return d.TryGetValue(key, out value) && now - value < ms;
+	}
+
+	private bool Cooling(int key, int now)
+	{
+		int value;
+		return cooldown.TryGetValue(key, out value) && now < value;
+	}
+
+	private void Migrate(int now, CoopSession session, int me, int myVeh, Vector3 other, List<int> previous)
+	{
+		Vector3 mine = CoopUtil.Pos(me);
+		int num = 0;
+		if (isHost)
+		{
+			foreach (int previou in previous)
+			{
+				if (CoopUtil.Exists(previou) && !CoopUtil.Puppets.Contains(previou) && Touching(previou, mine, myVeh))
+				{
+					touched[previou] = now;
+				}
+			}
+			{
+				foreach (KeyValuePair<int, NpcPuppet> item in lent)
+				{
+					if (num >= 4)
+					{
+						break;
+					}
+					int key = item.Key;
+					if (!claimsOut.ContainsKey(key) && CoopUtil.Exists(key) && !CoopUtil.Dead(key))
+					{
+						Vector3 position = CoopUtil.Pos(key);
+						byte b = 0;
+						if (Touching(key, mine, myVeh))
+						{
+							b = 3;
+						}
+						else if (mine.DistanceTo(position) + 5f < other.DistanceTo(position) && !Cooling(key, now))
+						{
+							b = 1;
+						}
+						if (b != 0)
+						{
+							SendClaim(session, now, key, b, 0, 0u, Vector3.Zero);
+							num++;
+						}
+					}
+				}
+				return;
+			}
+		}
+		foreach (int item2 in new List<int>(this.borrowed.Keys))
+		{
+			Borrowed borrowed = this.borrowed[item2];
+			if (!CoopUtil.Exists(borrowed.Local))
+			{
+				this.borrowed.Remove(item2);
+				borrowedByLocal.Remove(borrowed.Local);
+				session.Send(CoopSession.HandoverPacket(item2, 2, new HandState()));
+				CoopUtil.Log("ped " + item2 + " we took over is gone: told the host");
+			}
+			else if (CoopUtil.Dead(borrowed.Local))
+			{
+				if (borrowed.DeadSince == 0)
+				{
+					borrowed.DeadSince = now;
+				}
+				else if (now - borrowed.DeadSince > 30000)
+				{
+					this.borrowed.Remove(item2);
+					borrowedByLocal.Remove(borrowed.Local);
+					session.Send(CoopSession.HandoverPacket(item2, 2, ReadState(borrowed.Local)));
+					CoopUtil.Release(borrowed.Local);
+					CoopUtil.Log("ped " + item2 + " we took over is dead: body handed back");
+				}
+			}
+			else if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, borrowed.Local, true))
+			{
+				Return(session, now, item2, keep: true, "it got into a vehicle (vehicles stay the host's)");
+			}
+			else if (Touching(borrowed.Local, mine, myVeh))
+			{
+				touched[item2] = now;
+			}
+		}
+		foreach (KeyValuePair<int, NpcPuppet> ped in peds)
+		{
+			if (num >= 4)
+			{
+				break;
+			}
+			int key2 = ped.Key;
+			NpcPuppet value = ped.Value;
+			if (Migratable(value) && !claimsOut.ContainsKey(key2))
+			{
+				Vector3 position2 = CoopUtil.Pos(value.Handle);
+				byte b2 = 0;
+				if (Touching(value.Handle, mine, myVeh))
+				{
+					b2 = 3;
+				}
+				else if (mine.DistanceTo(position2) + 5f < other.DistanceTo(position2) && !Cooling(key2, now))
+				{
+					b2 = 1;
+				}
+				if (b2 != 0)
+				{
+					SendClaim(session, now, key2, b2, 0, 0u, Vector3.Zero);
+					num++;
+				}
+			}
+		}
+	}
+
+	private static bool Migratable(NpcPuppet p)
+	{
+		if (p.Handle == 0 || p.Rec == null || !CoopUtil.Exists(p.Handle))
+		{
+			return false;
+		}
+		return (p.Rec.Flags & 0x23) == 0;
+	}
+
+	private static bool Touching(int ped, Vector3 mine, int myVeh)
+	{
+		if (CoopUtil.Pos(ped).DistanceTo(mine) <= 1.2f)
+		{
+			return true;
+		}
+		return myVeh != 0 && Function.Call<bool>(Hash.IS_ENTITY_TOUCHING_ENTITY, myVeh, ped);
+	}
+
+	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at)
+	{
+		claimsOut[key] = now + 1000;
+		session.Send(CoopSession.ClaimPacket(key, reason, seq, weapon, at.X, at.Y, at.Z));
+		CoopUtil.Log("claim sent for ped " + key + " (" + ReasonText(reason) + ")");
+	}
+
+	private static string ReasonText(byte reason)
+	{
+		return reason switch
+		{
+			1 => "nearer", 
+			2 => "shot", 
+			3 => "touched", 
+			_ => "?", 
+		};
+	}
+
+	public void LocalShot(int now, CoopSession session, ushort seq, uint weapon, Vector3 at)
+	{
+		if (!shared)
+		{
+			return;
+		}
+		int num = 0;
+		float num2 = 1.5f;
+		if (isHost)
+		{
+			foreach (int sentPed in sentPeds)
+			{
+				if (CoopUtil.Exists(sentPed) && CoopUtil.Pos(sentPed).DistanceTo(at) <= 1.5f)
+				{
+					touched[sentPed] = now;
+				}
+			}
+			foreach (KeyValuePair<int, NpcPuppet> item in lent)
+			{
+				if (CoopUtil.Exists(item.Key) && !CoopUtil.Dead(item.Key))
+				{
+					float num3 = CoopUtil.Pos(item.Key).DistanceTo(at);
+					if (num3 <= num2)
+					{
+						num2 = num3;
+						num = item.Key;
+					}
+				}
+			}
+		}
+		else
+		{
+			foreach (KeyValuePair<int, Borrowed> item2 in borrowed)
+			{
+				if (CoopUtil.Exists(item2.Value.Local) && CoopUtil.Pos(item2.Value.Local).DistanceTo(at) <= 1.5f)
+				{
+					touched[item2.Key] = now;
+				}
+			}
+			foreach (KeyValuePair<int, NpcPuppet> ped in peds)
+			{
+				if (Migratable(ped.Value))
+				{
+					float num4 = CoopUtil.Pos(ped.Value.Handle).DistanceTo(at);
+					if (num4 <= num2)
+					{
+						num2 = num4;
+						num = ped.Key;
+					}
+				}
+			}
+		}
+		if (num != 0 && !claimsOut.ContainsKey(num))
+		{
+			SendClaim(session, now, num, 2, seq, weapon, at);
+		}
+	}
+
+	public void OnClaim(Msg m, CoopSession session, Remote remote, int now)
+	{
+		int id = m.Id;
+		if (m.Seq != 0)
+		{
+			remote?.Shoot(m.Weapon, new Vector3(m.X, m.Y, m.Z), m.Seq);
+		}
+		foreach (Pending item in pendingOut)
+		{
+			if (item.Key == id)
+			{
+				return;
+			}
+		}
+		string text = null;
+		if (isHost)
+		{
+			if (!CoopUtil.Exists(id))
+			{
+				text = "it's gone";
+			}
+			else if (lent.ContainsKey(id))
+			{
+				text = "it's already theirs";
+			}
+			else if (CoopUtil.Puppets.Contains(id))
+			{
+				text = "it's one of their puppets";
+			}
+			else if (CoopUtil.Dead(id))
+			{
+				text = "it's dead";
+			}
+			else if (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, id, true))
+			{
+				text = "it's in a vehicle";
+			}
+			else if (Function.Call<bool>(Hash.IS_PED_A_PLAYER, id))
+			{
+				text = "it's a player";
+			}
+			else if (JoinerOwnsPed(id))
+			{
+				text = "it's a cop or a mission ped";
+			}
+			else if (Recently(touched, id, 500, now))
+			{
+				text = "we touched it too (the host keeps ties)";
+			}
+			else if (m.Reason == 1 && Recently(touched, id, 3000, now))
+			{
+				text = "we're using it";
+			}
+		}
+		else if (!borrowed.ContainsKey(id))
+		{
+			text = "we don't have it";
+		}
+		else if (m.Reason == 1 && Recently(touched, id, 3000, now))
+		{
+			text = "we're using it";
+		}
+		if (text != null)
+		{
+			session.Send(CoopSession.HandoverPacket(id, 0, null));
+			CoopUtil.Log("claim for ped " + id + " (" + ReasonText(m.Reason) + ") refused: " + text);
+		}
+		else
+		{
+			pendingOut.Add(new Pending
+			{
+				Key = id,
+				At = now + 150
+			});
+			CoopUtil.Log("claim for ped " + id + " (" + ReasonText(m.Reason) + ") accepted: handing over in " + 150 + " ms");
+		}
+	}
+
+	public void OnHandover(Msg m, CoopSession session, int now)
+	{
+		int id = m.Id;
+		claimsOut.Remove(id);
+		if (m.Result == 0)
+		{
+			CoopUtil.Log("claim for ped " + id + " refused by the other player");
+			return;
+		}
+		cooldown[id] = now + 3000;
+		NpcPuppet value2;
+		if (isHost)
+		{
+			if (!lent.TryGetValue(id, out var value))
+			{
+				CoopUtil.Log("ped " + id + " handed back but it isn't lent (ignored)");
+				return;
+			}
+			lent.Remove(id);
+			if (m.Result == 2 && (m.Hand.Flags & 1) == 0)
+			{
+				CoopUtil.Puppets.Remove(id);
+				CoopUtil.DeleteEntity(id);
+				CoopUtil.Log("ped " + id + " is gone on the joiner's side: removed here");
+				return;
+			}
+			HandState hand = m.Hand;
+			hand.MaxHealth = value.LentState.MaxHealth;
+			hand.Group = value.LentState.Group;
+			MakeReal(id, hand);
+			CoopUtil.Release(id);
+			CoopUtil.Log("ped " + id + " is ours again (health " + hand.Health + ((m.Result != 2) ? string.Empty : ", dead") + ")");
+		}
+		else if (!peds.TryGetValue(id, out value2) || value2.Handle == 0 || !CoopUtil.Exists(value2.Handle))
+		{
+			session.Send(CoopSession.HandoverPacket(id, 1, m.Hand));
+			CoopUtil.Log("ped " + id + " handed over but it isn't here: handed straight back");
+		}
+		else
+		{
+			int handle = value2.Handle;
+			peds.Remove(id);
+			MakeReal(handle, m.Hand);
+			borrowed[id] = new Borrowed
+			{
+				Local = handle
+			};
+			borrowedByLocal[handle] = id;
+			CoopUtil.Log("took over host ped " + id + " (health " + m.Hand.Health + "/" + m.Hand.MaxHealth + ")");
+		}
+	}
+
+	private void HandOver(CoopSession session, int now, int key)
+	{
+		if (!isHost)
+		{
+			Return(session, now, key, keep: true, "the host claimed it");
+			return;
+		}
+		if (!CoopUtil.Exists(key) || CoopUtil.Dead(key) || lent.ContainsKey(key))
+		{
+			session.Send(CoopSession.HandoverPacket(key, 0, null));
+			CoopUtil.Log("ped " + key + " can't be handed over any more (gone, dead or already theirs)");
+			return;
+		}
+		HandState handState = ReadState(key);
+		PedRec rec = BasicRecord(key);
+		session.Send(CoopSession.HandoverPacket(key, 1, handState));
+		MakePuppet(key);
+		NpcPuppet npcPuppet = new NpcPuppet();
+		npcPuppet.Adopt(key, rec, now);
+		npcPuppet.LentState = handState;
+		lent[key] = npcPuppet;
+		cooldown[key] = now + 3000;
+		CoopUtil.Log("ped " + key + " handed to the joiner (health " + handState.Health + "/" + handState.MaxHealth + ")");
+	}
+
+	private void Return(CoopSession session, int now, int key, bool keep, string why)
+	{
+		if (!borrowed.TryGetValue(key, out var value))
+		{
+			session.Send(CoopSession.HandoverPacket(key, 0, null));
+			return;
+		}
+		borrowed.Remove(key);
+		borrowedByLocal.Remove(value.Local);
+		cooldown[key] = now + 3000;
+		if (!CoopUtil.Exists(value.Local))
+		{
+			session.Send(CoopSession.HandoverPacket(key, 2, new HandState()));
+			CoopUtil.Log("ped " + key + " is gone: told the host");
+			return;
+		}
+		HandState handState = ReadState(value.Local);
+		session.Send(CoopSession.HandoverPacket(key, 1, handState));
+		if (keep)
+		{
+			PedRec pedRec = BasicRecord(value.Local);
+			pedRec.Id = key;
+			MakePuppet(value.Local);
+			NpcPuppet npcPuppet = new NpcPuppet();
+			npcPuppet.Adopt(value.Local, pedRec, now);
+			peds[key] = npcPuppet;
+		}
+		else
+		{
+			CoopUtil.DeleteEntity(value.Local);
+		}
+		CoopUtil.Log("ped " + key + " handed back to the host (" + why + ", health " + handState.Health + ")");
+	}
+
+	private void ReturnAll(CoopSession session, int now, string why)
+	{
+		foreach (int item in new List<int>(borrowed.Keys))
+		{
+			Return(session, now, item, keep: false, why);
+		}
+	}
+
+	private static HandState ReadState(int h)
+	{
+		HandState handState = new HandState();
+		handState.Health = (short)Math.Max(0, Math.Min(32767, Function.Call<int>(Hash.GET_ENTITY_HEALTH, h)));
+		handState.MaxHealth = (short)Math.Max(1, Math.Min(32767, Function.Call<int>(Hash.GET_ENTITY_MAX_HEALTH, h)));
+		handState.Armour = (short)Math.Max(0, Math.Min(32767, Function.Call<int>(Hash.GET_PED_ARMOUR, h)));
+		handState.Group = Function.Call<int>(Hash.GET_PED_RELATIONSHIP_GROUP_HASH, h);
+		Vector3 vector = CoopUtil.Pos(h);
+		Vector3 vector2 = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, h);
+		handState.Px = vector.X;
+		handState.Py = vector.Y;
+		handState.Pz = vector.Z;
+		handState.Vx = vector2.X;
+		handState.Vy = vector2.Y;
+		handState.Vz = vector2.Z;
+		handState.Heading = Function.Call<float>(Hash.GET_ENTITY_HEADING, h);
+		if (CoopUtil.Dead(h))
+		{
+			handState.Flags |= 1;
+		}
+		return handState;
+	}
+
+	public static void MakePuppet(int h)
+	{
+		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, true, true);
+		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, h, true);
+		Function.Call(Hash.SET_PED_FLEE_ATTRIBUTES, h, 0, false);
+		Function.Call(Hash.SET_PED_CAN_RAGDOLL, h, false);
+		Function.Call(Hash.SET_PED_SUFFERS_CRITICAL_HITS, h, false);
+		Function.Call(Hash.SET_PED_DIES_WHEN_INJURED, h, false);
+		Function.Call(Hash.SET_PED_KEEP_TASK, h, true);
+		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, h, 5000);
+		Function.Call(Hash.SET_ENTITY_HEALTH, h, 5000, 0, 0);
+		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, h, CoopUtil.PeerGroup());
+		Function.Call(Hash.CLEAR_PED_TASKS, h);
+		CoopUtil.Puppets.Add(h);
+	}
+
+	private static void MakeReal(int h, HandState s)
+	{
+		CoopUtil.Puppets.Remove(h);
+		bool flag = (s.Flags & 1) != 0;
+		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, h, false);
+		Function.Call(Hash.SET_PED_KEEP_TASK, h, false);
+		Function.Call(Hash.SET_PED_SUFFERS_CRITICAL_HITS, h, true);
+		Function.Call(Hash.SET_PED_DIES_WHEN_INJURED, h, true);
+		Function.Call(Hash.SET_PED_CAN_RAGDOLL, h, true);
+		if (s.Group != 0)
+		{
+			Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, h, s.Group);
+		}
+		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, h, Math.Max(1, (int)s.MaxHealth));
+		Function.Call(Hash.SET_ENTITY_HEALTH, h, (!flag) ? Math.Max(1, (int)s.Health) : 0, 0, 0);
+		Function.Call(Hash.SET_PED_ARMOUR, h, (int)s.Armour);
+		Function.Call(Hash.SET_ENTITY_VISIBLE, h, true, false);
+		Function.Call(Hash.SET_ENTITY_COLLISION, h, true, true);
+		if (!flag)
+		{
+			Vector3 position = new Vector3(s.Px, s.Py, s.Pz);
+			if (CoopUtil.Pos(h).DistanceTo(position) > 2f)
+			{
+				Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, h, position.X, position.Y, position.Z, false, false, false);
+			}
+			Function.Call(Hash.SET_ENTITY_HEADING, h, s.Heading);
+			Function.Call(Hash.SET_ENTITY_VELOCITY, h, s.Vx, s.Vy, s.Vz);
+			Function.Call(Hash.CLEAR_PED_TASKS, h);
+			Function.Call(Hash.TASK_WANDER_STANDARD, h, 10f, 10);
+		}
+	}
+
+	private static void TakeBack(int key, NpcPuppet p, string why)
+	{
+		if (!CoopUtil.Exists(key))
+		{
+			return;
+		}
+		HandState handState = ReadState(key);
+		handState.MaxHealth = p.LentState.MaxHealth;
+		handState.Group = p.LentState.Group;
+		if (p.Rec != null)
+		{
+			handState.Health = p.Rec.Health;
+			if ((p.Rec.Flags & 1) != 0)
+			{
+				handState.Flags |= 1;
+			}
+		}
+		MakeReal(key, handState);
+		CoopUtil.Release(key);
+		CoopUtil.Log("lent ped " + key + " taken back (" + why + ")");
 	}
 
 	public void Receive(Msg m, int now)
@@ -624,18 +1252,56 @@ public class WorldSync
 		}
 		foreach (PedRec ped in m.Peds)
 		{
-			if (!peds.TryGetValue(ped.Id, out var value2))
+			if ((ped.Flags & 0x40) != 0)
 			{
-				value2 = new NpcPuppet();
-				peds[ped.Id] = value2;
+				if (lent.TryGetValue(ped.Id, out var value2))
+				{
+					value2.Rec = ped;
+					value2.Seen = now;
+				}
 			}
-			value2.Rec = ped;
-			value2.Seen = now;
+			else if (!borrowed.ContainsKey(ped.Id))
+			{
+				if (!peds.TryGetValue(ped.Id, out var value3))
+				{
+					value3 = new NpcPuppet();
+					peds[ped.Id] = value3;
+				}
+				value3.Rec = ped;
+				value3.Seen = now;
+			}
 		}
 	}
 
 	public void Update(int now, CoopSession session, Remote remote)
 	{
+		for (int num = pendingOut.Count - 1; num >= 0; num--)
+		{
+			if (now >= pendingOut[num].At)
+			{
+				int key = pendingOut[num].Key;
+				pendingOut.RemoveAt(num);
+				try
+				{
+					HandOver(session, now, key);
+				}
+				catch (Exception ex)
+				{
+					CoopUtil.Log("handover error: " + ex);
+				}
+			}
+		}
+		if (claimsOut.Count > 0)
+		{
+			foreach (int item in new List<int>(claimsOut.Keys))
+			{
+				if (now > claimsOut[item])
+				{
+					claimsOut.Remove(item);
+					CoopUtil.Log("claim for ped " + item + ": no answer");
+				}
+			}
+		}
 		List<int> list = new List<int>();
 		foreach (KeyValuePair<int, VehPuppet> veh in vehs)
 		{
@@ -646,9 +1312,9 @@ public class WorldSync
 				{
 					veh.Value.Delete();
 				}
-				catch (Exception ex)
+				catch (Exception ex2)
 				{
-					CoopUtil.Log("vehicle puppet delete error: " + ex.Message);
+					CoopUtil.Log("vehicle puppet delete error: " + ex2.Message);
 				}
 			}
 			else
@@ -657,15 +1323,15 @@ public class WorldSync
 				{
 					veh.Value.Update(now);
 				}
-				catch (Exception ex2)
+				catch (Exception ex3)
 				{
-					CoopUtil.Log("vehicle puppet error: " + ex2);
+					CoopUtil.Log("vehicle puppet error: " + ex3);
 				}
 			}
 		}
-		foreach (int item in list)
+		foreach (int item2 in list)
 		{
-			vehs.Remove(item);
+			vehs.Remove(item2);
 		}
 		list.Clear();
 		foreach (KeyValuePair<int, NpcPuppet> ped in peds)
@@ -677,9 +1343,9 @@ public class WorldSync
 				{
 					ped.Value.Delete();
 				}
-				catch (Exception ex3)
+				catch (Exception ex4)
 				{
-					CoopUtil.Log("ped puppet delete error: " + ex3.Message);
+					CoopUtil.Log("ped puppet delete error: " + ex4.Message);
 				}
 			}
 			else
@@ -688,15 +1354,52 @@ public class WorldSync
 				{
 					ped.Value.Update(ped.Key, this, remote, session, now);
 				}
-				catch (Exception ex4)
+				catch (Exception ex5)
 				{
-					CoopUtil.Log("ped puppet error: " + ex4);
+					CoopUtil.Log("ped puppet error: " + ex5);
 				}
 			}
 		}
-		foreach (int item2 in list)
+		foreach (int item3 in list)
 		{
-			peds.Remove(item2);
+			peds.Remove(item3);
+		}
+		list.Clear();
+		foreach (KeyValuePair<int, NpcPuppet> item4 in lent)
+		{
+			if (!CoopUtil.Exists(item4.Key))
+			{
+				list.Add(item4.Key);
+				CoopUtil.Puppets.Remove(item4.Key);
+				CoopUtil.Log("lent ped " + item4.Key + " no longer exists here");
+			}
+			else if (now - item4.Value.Seen > 1500)
+			{
+				list.Add(item4.Key);
+				try
+				{
+					TakeBack(item4.Key, item4.Value, "nothing from the joiner");
+				}
+				catch (Exception ex6)
+				{
+					CoopUtil.Log("take back error: " + ex6.Message);
+				}
+			}
+			else
+			{
+				try
+				{
+					item4.Value.Update(item4.Key, this, remote, session, now);
+				}
+				catch (Exception ex7)
+				{
+					CoopUtil.Log("lent ped error: " + ex7);
+				}
+			}
+		}
+		foreach (int item5 in list)
+		{
+			lent.Remove(item5);
 		}
 	}
 
@@ -711,7 +1414,7 @@ public class WorldSync
 
 	public void Shot(Msg m)
 	{
-		if (peds.TryGetValue(m.Id, out var value))
+		if ((!m.Yours) ? peds.TryGetValue(m.Id, out var value) : lent.TryGetValue(m.Id, out value))
 		{
 			value.Shoot(m.Weapon, new Vector3(m.X, m.Y, m.Z));
 		}
@@ -799,7 +1502,7 @@ public class WorldSync
 		}
 		foreach (int item4 in list3)
 		{
-			if (item4 != handle && !CoopUtil.Puppets.Contains(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4) && !JoinerOwnsPed(item4) && (num == 0 || !Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, item4, num, false)))
+			if (item4 != handle && !CoopUtil.Puppets.Contains(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4) && !borrowedByLocal.ContainsKey(item4) && !JoinerOwnsPed(item4) && (num == 0 || !Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, item4, num, false)))
 			{
 				CoopUtil.DeleteEntity(item4);
 			}
@@ -848,8 +1551,35 @@ public class WorldSync
 			{
 			}
 		}
+		foreach (KeyValuePair<int, NpcPuppet> item in lent)
+		{
+			try
+			{
+				TakeBack(item.Key, item.Value, "session over");
+			}
+			catch (Exception)
+			{
+			}
+		}
+		foreach (Borrowed value3 in borrowed.Values)
+		{
+			try
+			{
+				CoopUtil.DeleteEntity(value3.Local);
+			}
+			catch (Exception)
+			{
+			}
+		}
 		vehs.Clear();
 		peds.Clear();
+		lent.Clear();
+		borrowed.Clear();
+		borrowedByLocal.Clear();
+		touched.Clear();
+		cooldown.Clear();
+		claimsOut.Clear();
+		pendingOut.Clear();
 		sentPeds.Clear();
 		shared = false;
 		if (dispatchOff)

@@ -16,9 +16,19 @@ public class Msg
 
 	public float Z;
 
+	public ushort Seq;
+
 	public short Amount;
 
 	public int Id;
+
+	public bool Yours;
+
+	public byte Reason;
+
+	public byte Result;
+
+	public HandState Hand;
 
 	public int Cash;
 

@@ -102,6 +102,12 @@ public class PlayerState
 
 	public bool Freefall;
 
+	public bool Hands;
+
+	public float[] HandL = new float[7];
+
+	public float[] HandR = new float[7];
+
 	public bool Has(byte f)
 	{
 		return (Flags & f) != 0;
@@ -137,6 +143,18 @@ public class PlayerState
 		}
 		w.Write(Wanted);
 		w.Write(Freefall);
+		w.Write(Hands);
+		if (Hands)
+		{
+			for (int k = 0; k < 7; k++)
+			{
+				w.Write(HandL[k]);
+			}
+			for (int l = 0; l < 7; l++)
+			{
+				w.Write(HandR[l]);
+			}
+		}
 		if (Has(128))
 		{
 			w.Write(Wx);
@@ -197,6 +215,18 @@ public class PlayerState
 		}
 		playerState.Wanted = r.ReadByte();
 		playerState.Freefall = r.ReadBoolean();
+		playerState.Hands = r.ReadBoolean();
+		if (playerState.Hands)
+		{
+			for (int k = 0; k < 7; k++)
+			{
+				playerState.HandL[k] = r.ReadSingle();
+			}
+			for (int l = 0; l < 7; l++)
+			{
+				playerState.HandR[l] = r.ReadSingle();
+			}
+		}
 		if (playerState.Has(128))
 		{
 			playerState.Wx = r.ReadSingle();

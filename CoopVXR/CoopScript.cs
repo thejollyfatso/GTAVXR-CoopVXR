@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v0.9a";
+	public const string Version = "v1.0";
 
 	private const int SendEveryMs = 50;
 
@@ -38,6 +38,10 @@ public class CoopScript : Script
 	private bool teleportPending;
 
 	private int lastRemoteWanted;
+
+	private ushort shotSeq;
+
+	private bool handsLogged;
 
 	private int payStage;
 
@@ -106,7 +110,7 @@ public class CoopScript : Script
 		});
 		contacts.Add(new Contact
 		{
-			Name = CoopSettings.Str("PayContactName", "Co-op Pay"),
+			Name = CoopSettings.Str("PayContactName", "BuckMe"),
 			Slot = (int)CoopSettings.Num("PayContactIndex", 3f),
 			Kind = 3
 		});
@@ -119,7 +123,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v0.9a, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 1);
+		CoopUtil.Log("loaded v1.0, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -271,6 +275,7 @@ public class CoopScript : Script
 		PlayerState playerState = ((remote != null) ? remote.Latest : null);
 		float[] pos = ((playerState == null) ? null : new float[3] { playerState.Px, playerState.Py, playerState.Pz });
 		CoopRelay.SetState(isConnected: true, session.PeerName, pos);
+		CoopRelay.SetPeerPed((remote != null) ? remote.PedHandle : 0);
 		relayChannels.Clear();
 		relayData.Clear();
 		if (CoopRelay.Drain(relayChannels, relayData) != 0)
@@ -541,7 +546,7 @@ public class CoopScript : Script
 			case MsgType.Shot:
 				if (remote != null)
 				{
-					remote.Shoot(item.Weapon, new Vector3(item.X, item.Y, item.Z));
+					remote.Shoot(item.Weapon, new Vector3(item.X, item.Y, item.Z), item.Seq);
 				}
 				break;
 			case MsgType.Entities:
@@ -557,6 +562,12 @@ public class CoopScript : Script
 				CoopRelay.Deliver(item.Channel, item.Data);
 				CoopUtil.Log("relay: received " + item.Data.Length + " bytes on '" + item.Channel + "'");
 				break;
+			case MsgType.Claim:
+				world.OnClaim(item, session, remote, now);
+				break;
+			case MsgType.Handover:
+				world.OnHandover(item, session, now);
+				break;
 			}
 		}
 	}
@@ -568,9 +579,22 @@ public class CoopScript : Script
 		if (flag)
 		{
 			OutputArgument outputArgument = new OutputArgument();
-			Vector3 vector = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument)) ? AimPoint() : outputArgument.GetResult<Vector3>());
+			Vector3 at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument)) ? AimPoint() : outputArgument.GetResult<Vector3>());
 			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
-			session.Send(CoopSession.ShotPacket(weapon, vector.X, vector.Y, vector.Z));
+			shotSeq++;
+			if (shotSeq == 0)
+			{
+				shotSeq = 1;
+			}
+			session.Send(CoopSession.ShotPacket(shotSeq, weapon, at.X, at.Y, at.Z));
+			try
+			{
+				world.LocalShot(now, session, shotSeq, weapon, at);
+			}
+			catch (Exception ex)
+			{
+				CoopUtil.Log("shot claim error: " + ex.GetType().Name + ": " + ex.Message);
+			}
 		}
 		wasShooting = flag;
 		if (now >= nextSend)
@@ -706,6 +730,17 @@ public class CoopScript : Script
 			}
 		}
 		playerState.Freefall = (b & 0x10) == 0 && Function.Call<bool>(Hash.IS_PED_IN_PARACHUTE_FREE_FALL, me);
+		if (!CoopUtil.Dead(me))
+		{
+			Hands.Read(me, 18905, playerState.HandL);
+			Hands.Read(me, 57005, playerState.HandR);
+			playerState.Hands = true;
+			if (!handsLogged)
+			{
+				handsLogged = true;
+				CoopUtil.Log("hands: sending yours (left " + Hands.Fmt(playerState.HandL) + ", right " + Hands.Fmt(playerState.HandR) + ")");
+			}
+		}
 		playerState.Flags = b;
 		return playerState;
 	}

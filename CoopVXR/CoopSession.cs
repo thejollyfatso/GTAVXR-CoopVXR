@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 108;
+	public const byte Protocol = 109;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 108)
+				if (m.Amount != 109)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)108 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)109 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)108);
+		binaryWriter.Write((short)109);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -329,10 +329,11 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
-	public static byte[] ShotPacket(uint weapon, float x, float y, float z)
+	public static byte[] ShotPacket(ushort seq, uint weapon, float x, float y, float z)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Shot, out ms);
+		binaryWriter.Write(seq);
 		binaryWriter.Write(weapon);
 		binaryWriter.Write(x);
 		binaryWriter.Write(y);
@@ -392,11 +393,12 @@ public class CoopSession
 		return list;
 	}
 
-	public static byte[] EntityShotPacket(int id, uint weapon, float x, float y, float z)
+	public static byte[] EntityShotPacket(int id, bool yours, uint weapon, float x, float y, float z)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.EntityShot, out ms);
 		binaryWriter.Write(id);
+		binaryWriter.Write(yours);
 		binaryWriter.Write(weapon);
 		binaryWriter.Write(x);
 		binaryWriter.Write(y);
@@ -432,6 +434,33 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
+	public static byte[] ClaimPacket(int key, byte reason, ushort seq, uint weapon, float x, float y, float z)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Claim, out ms);
+		binaryWriter.Write(key);
+		binaryWriter.Write(reason);
+		binaryWriter.Write(seq);
+		binaryWriter.Write(weapon);
+		binaryWriter.Write(x);
+		binaryWriter.Write(y);
+		binaryWriter.Write(z);
+		return ms.ToArray();
+	}
+
+	public static byte[] HandoverPacket(int key, byte result, HandState s)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Handover, out ms);
+		binaryWriter.Write(key);
+		binaryWriter.Write(result);
+		if (result != 0)
+		{
+			(s ?? new HandState()).Write(binaryWriter);
+		}
+		return ms.ToArray();
+	}
+
 	public static Msg Parse(byte[] data)
 	{
 		try
@@ -460,6 +489,7 @@ public class CoopSession
 				msg2.State = PlayerState.Read(binaryReader);
 				break;
 			case MsgType.Shot:
+				msg2.Seq = binaryReader.ReadUInt16();
 				msg2.Weapon = binaryReader.ReadUInt32();
 				msg2.X = binaryReader.ReadSingle();
 				msg2.Y = binaryReader.ReadSingle();
@@ -487,6 +517,7 @@ public class CoopSession
 			}
 			case MsgType.EntityShot:
 				msg2.Id = binaryReader.ReadInt32();
+				msg2.Yours = binaryReader.ReadBoolean();
 				msg2.Weapon = binaryReader.ReadUInt32();
 				msg2.X = binaryReader.ReadSingle();
 				msg2.Y = binaryReader.ReadSingle();
@@ -511,6 +542,23 @@ public class CoopSession
 				}
 				break;
 			}
+			case MsgType.Claim:
+				msg2.Id = binaryReader.ReadInt32();
+				msg2.Reason = binaryReader.ReadByte();
+				msg2.Seq = binaryReader.ReadUInt16();
+				msg2.Weapon = binaryReader.ReadUInt32();
+				msg2.X = binaryReader.ReadSingle();
+				msg2.Y = binaryReader.ReadSingle();
+				msg2.Z = binaryReader.ReadSingle();
+				break;
+			case MsgType.Handover:
+				msg2.Id = binaryReader.ReadInt32();
+				msg2.Result = binaryReader.ReadByte();
+				if (msg2.Result != 0)
+				{
+					msg2.Hand = HandState.Read(binaryReader);
+				}
+				break;
 			default:
 				return null;
 			case MsgType.Bye:

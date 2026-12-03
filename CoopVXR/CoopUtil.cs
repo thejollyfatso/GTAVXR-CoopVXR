@@ -311,6 +311,7 @@ public static class CoopUtil
 	{
 		if (Exists(h))
 		{
+			Puppets.Remove(h);
 			Function.Call(Hash.FREEZE_ENTITY_POSITION, h, false);
 			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, false, true);
 			CallWithHandlePtr(Hash.DELETE_ENTITY, h);

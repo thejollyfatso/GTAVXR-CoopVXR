@@ -53,6 +53,22 @@ public class Remote
 
 	private string appearance = string.Empty;
 
+	private readonly HashSet<ushort> shotsDone = new HashSet<ushort>();
+
+	private readonly Queue<ushort> shotsOrder = new Queue<ushort>();
+
+	private int targetL;
+
+	private int targetR;
+
+	private bool handsLogged;
+
+	private bool targetsLogged;
+
+	private readonly float[] handL = new float[7];
+
+	private readonly float[] handR = new float[7];
+
 	private int waypoint;
 
 	private float wpX;
@@ -130,6 +146,42 @@ public class Remote
 			vrot = new Vector3(LerpAngle(snap.S.VRx, snap2.S.VRx, num3), LerpAngle(snap.S.VRy, snap2.S.VRy, num3), LerpAngle(snap.S.VRz, snap2.S.VRz, num3));
 			vvel = Vector3.Lerp(VV(snap.S), VV(snap2.S), num3);
 		}
+	}
+
+	private bool SampleHands(int t)
+	{
+		Snap snap = null;
+		Snap snap2 = null;
+		for (int num = snaps.Count - 1; num >= 0; num--)
+		{
+			if (snaps[num].S.Hands)
+			{
+				if (snaps[num].At <= t)
+				{
+					snap = snaps[num];
+					break;
+				}
+				snap2 = snaps[num];
+			}
+		}
+		if (snap == null)
+		{
+			snap = snap2;
+		}
+		if (snap == null)
+		{
+			return false;
+		}
+		if (snap2 == null || snap2.At == snap.At)
+		{
+			Array.Copy(snap.S.HandL, handL, 7);
+			Array.Copy(snap.S.HandR, handR, 7);
+			return true;
+		}
+		float k = Math.Max(0f, Math.Min(1f, (float)(t - snap.At) / (float)(snap2.At - snap.At)));
+		Hands.Blend(snap.S.HandL, snap2.S.HandL, k, handL);
+		Hands.Blend(snap.S.HandR, snap2.S.HandR, k, handR);
+		return true;
 	}
 
 	private PlayerState ShownAt(int t)
@@ -214,6 +266,14 @@ public class Remote
 		ApplyAppearance(latest);
 		ApplyWeapon(latest.Weapon);
 		CheckHits(session);
+		try
+		{
+			UpdateHands(now, pos);
+		}
+		catch (Exception ex)
+		{
+			CoopUtil.Log("puppet hands error: " + ex.GetType().Name + ": " + ex.Message);
+		}
 		bool flag = !latest.Has(16) && ShownAt(now - 100).Freefall;
 		if (!flag)
 		{
@@ -248,6 +308,50 @@ public class Remote
 		{
 			MoveOnFoot(latest, pos, vel, heading, now);
 		}
+	}
+
+	private void UpdateHands(int now, Vector3 near)
+	{
+		if (SampleHands(now - 100))
+		{
+			if (targetL == 0 || targetR == 0)
+			{
+				MakeTargets(near);
+			}
+			HandFrame f = Hands.FromBody(ped, handL);
+			HandFrame f2 = Hands.FromBody(ped, handR);
+			Hands.Reach(ped, 3, targetL, f);
+			Hands.Reach(ped, 4, targetR, f2);
+			if (!handsLogged)
+			{
+				handsLogged = true;
+				CoopUtil.Log("puppet hands: following the other player's controllers");
+			}
+		}
+	}
+
+	private void MakeTargets(Vector3 at)
+	{
+		if (targetL == 0)
+		{
+			targetL = Hands.MakeTarget(at);
+		}
+		if (targetR == 0)
+		{
+			targetR = Hands.MakeTarget(at);
+		}
+		if (targetL != 0 && targetR != 0 && !targetsLogged)
+		{
+			targetsLogged = true;
+			CoopUtil.Log("puppet hands: target objects created");
+		}
+	}
+
+	private void DeleteTargets()
+	{
+		CoopUtil.DeleteEntity(targetL);
+		CoopUtil.DeleteEntity(targetR);
+		targetL = (targetR = 0);
 	}
 
 	private void Skydive(Vector3 pos, Vector3 vel, float heading, int now)
@@ -322,6 +426,7 @@ public class Remote
 		Function.Call(Hash.SET_PED_KEEP_TASK, ped, true);
 		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, ped, 5000);
 		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
+		Function.Call(Hash.SET_PED_CAN_ARM_IK, ped, true);
 		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, ped, CoopUtil.PeerGroup());
 		blip = Function.Call<int>(Hash.ADD_BLIP_FOR_ENTITY, ped);
 		Function.Call(Hash.SET_BLIP_COLOUR, blip, 3);
@@ -409,8 +514,21 @@ public class Remote
 		}
 	}
 
-	public void Shoot(uint weapon, Vector3 target)
+	public void Shoot(uint weapon, Vector3 target, ushort seq)
 	{
+		if (seq != 0)
+		{
+			if (shotsDone.Contains(seq))
+			{
+				return;
+			}
+			shotsDone.Add(seq);
+			shotsOrder.Enqueue(seq);
+			while (shotsOrder.Count > 256)
+			{
+				shotsDone.Remove(shotsOrder.Dequeue());
+			}
+		}
 		if (ped != 0 && CoopUtil.Exists(ped))
 		{
 			ApplyWeapon(weapon);
@@ -607,6 +725,14 @@ public class Remote
 		catch (Exception)
 		{
 			blip = 0;
+		}
+		try
+		{
+			DeleteTargets();
+		}
+		catch (Exception)
+		{
+			targetL = (targetR = 0);
 		}
 		CoopUtil.DeleteEntity(num);
 		ped = 0;

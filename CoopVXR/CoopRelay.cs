@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 public static class CoopRelay
 {
-	public const int ApiVersion = 1;
+	public const int ApiVersion = 2;
 
 	public const int MaxData = 1000;
 
@@ -24,6 +24,8 @@ public static class CoopRelay
 	private static string peerName;
 
 	private static float[] peerPos;
+
+	private static int peerPed;
 
 	public static Action<string> Log = delegate
 	{
@@ -59,6 +61,14 @@ public static class CoopRelay
 				peerPos[1],
 				peerPos[2]
 			};
+		}
+	}
+
+	public static int PeerPed()
+	{
+		lock (gate)
+		{
+			return connected ? peerPed : 0;
 		}
 	}
 
@@ -116,6 +126,18 @@ public static class CoopRelay
 			connected = isConnected;
 			peerName = ((!isConnected) ? null : name);
 			peerPos = ((!isConnected) ? null : pos);
+			if (!isConnected)
+			{
+				peerPed = 0;
+			}
+		}
+	}
+
+	public static void SetPeerPed(int handle)
+	{
+		lock (gate)
+		{
+			peerPed = (connected ? handle : 0);
 		}
 	}
 
