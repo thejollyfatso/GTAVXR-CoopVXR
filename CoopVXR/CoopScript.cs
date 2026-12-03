@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v1.1";
+	public const string Version = "v1.1.1";
 
 	private const int SendEveryMs = 50;
 
@@ -40,6 +40,10 @@ public class CoopScript : Script
 	private int lastRemoteWanted;
 
 	private ushort shotSeq;
+
+	private int lastClip = -1;
+
+	private uint clipWeapon;
 
 	private bool handsLogged;
 
@@ -123,7 +127,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v1.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v1.1.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -599,11 +603,19 @@ public class CoopScript : Script
 	{
 		int handle = Game.Player.Character.Handle;
 		bool flag = Function.Call<bool>(Hash.IS_PED_SHOOTING, handle);
+		uint num = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
+		OutputArgument outputArgument = new OutputArgument();
+		int num2 = ((!Function.Call<bool>(Hash.GET_AMMO_IN_CLIP, handle, num, outputArgument)) ? (-1) : outputArgument.GetResult<int>());
+		if (!flag && num == clipWeapon && num2 >= 0 && lastClip >= 0 && num2 < lastClip && !Function.Call<bool>(Hash.IS_PED_RELOADING, handle))
+		{
+			flag = true;
+		}
+		lastClip = num2;
+		clipWeapon = num;
 		if (flag)
 		{
-			OutputArgument outputArgument = new OutputArgument();
-			Vector3 at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument)) ? AimPoint() : outputArgument.GetResult<Vector3>());
-			uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
+			OutputArgument outputArgument2 = new OutputArgument();
+			Vector3 at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument2)) ? AimPoint() : outputArgument2.GetResult<Vector3>());
 			shotSeq++;
 			if (shotSeq == 0)
 			{
@@ -613,7 +625,7 @@ public class CoopScript : Script
 			bool flag2 = false;
 			try
 			{
-				flag2 = world.LocalShot(now, session, shotSeq, weapon, at, remote);
+				flag2 = world.LocalShot(now, session, shotSeq, num, at, remote);
 			}
 			catch (Exception ex)
 			{
@@ -621,7 +633,7 @@ public class CoopScript : Script
 			}
 			if (!flag2)
 			{
-				session.Send(CoopSession.ShotPacket(shotSeq, weapon, at.X, at.Y, at.Z));
+				session.Send(CoopSession.ShotPacket(shotSeq, num, at.X, at.Y, at.Z));
 			}
 		}
 		wasShooting = flag;

@@ -320,7 +320,7 @@ public class WorldSync
 			{
 				if (CoopUtil.MeleeByLocal(Handle, now))
 				{
-					world.MeleeHit(session, now, id, 5000 - num);
+					world.MeleeHit(session, now, id, 5000 - num, LentState == null);
 				}
 				CoopUtil.ClearHits(Handle);
 				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
@@ -885,6 +885,11 @@ public class WorldSync
 		}
 	}
 
+	private static bool Shootable(NpcPuppet p)
+	{
+		return p.Handle != 0 && p.Rec != null && (p.Rec.Flags & 1) == 0 && CoopUtil.Exists(p.Handle);
+	}
+
 	private static bool Migratable(NpcPuppet p)
 	{
 		if (p.Handle == 0 || p.Rec == null || !CoopUtil.Exists(p.Handle))
@@ -905,25 +910,25 @@ public class WorldSync
 
 	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at)
 	{
-		SendClaim(session, now, key, reason, seq, weapon, at, 0, head: false);
+		SendClaim(session, now, key, reason, seq, weapon, at, 0, head: false, !isHost);
 	}
 
-	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at, short damage, bool head)
+	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at, short damage, bool head, bool yours)
 	{
 		if (damage > 0 || !claimsOut.ContainsKey(key))
 		{
 			claimsOut[key] = now + 1000;
 			touched[key] = now;
-			session.Send(CoopSession.ClaimPacket(key, reason, seq, weapon, at.X, at.Y, at.Z, damage, head));
+			session.Send(CoopSession.ClaimPacket(key, reason, seq, weapon, at.X, at.Y, at.Z, damage, head, yours));
 			CoopUtil.Log("claim sent for ped " + key + " (" + ReasonText(reason) + ((damage <= 0) ? string.Empty : (", hit " + damage + ((!head) ? string.Empty : " head"))) + ")");
 		}
 	}
 
-	public void MeleeHit(CoopSession session, int now, int key, int damage)
+	public void MeleeHit(CoopSession session, int now, int key, int damage, bool yours)
 	{
 		if (shared && damage > 0)
 		{
-			SendClaim(session, now, key, 3, 0, Unarmed, CoopUtil.Pos(Game.Player.Character.Handle), (short)Math.Min(damage, 32767), head: false);
+			SendClaim(session, now, key, 3, 0, Unarmed, CoopUtil.Pos(Game.Player.Character.Handle), (short)Math.Min(damage, 32767), head: false, yours);
 		}
 	}
 
@@ -948,6 +953,7 @@ public class WorldSync
 		}
 		int num = 0;
 		int ped = 0;
+		bool yours = false;
 		float num2 = 1.5f;
 		float num3 = float.MaxValue;
 		bool flag = false;
@@ -973,7 +979,7 @@ public class WorldSync
 			{
 				if (CoopUtil.Exists(item.Key) && !CoopUtil.Dead(item.Key))
 				{
-					float num5 = CoopUtil.Pos(item.Key).DistanceTo(at);
+					float num5 = Math.Min(CoopUtil.Pos(item.Key).DistanceTo(at), BoneDistance(item.Key, at));
 					if (num5 < num3)
 					{
 						num3 = num5;
@@ -983,6 +989,25 @@ public class WorldSync
 						num2 = num5;
 						num = item.Key;
 						ped = item.Key;
+						yours = false;
+					}
+				}
+			}
+			foreach (KeyValuePair<int, NpcPuppet> ped2 in peds)
+			{
+				if (Shootable(ped2.Value))
+				{
+					float num6 = Math.Min(CoopUtil.Pos(ped2.Value.Handle).DistanceTo(at), BoneDistance(ped2.Value.Handle, at));
+					if (num6 < num3)
+					{
+						num3 = num6;
+					}
+					if (num6 <= num2)
+					{
+						num2 = num6;
+						num = ped2.Key;
+						ped = ped2.Value.Handle;
+						yours = true;
 					}
 				}
 			}
@@ -993,32 +1018,33 @@ public class WorldSync
 			{
 				if (CoopUtil.Exists(item2.Value.Local))
 				{
-					float num6 = CoopUtil.Pos(item2.Value.Local).DistanceTo(at);
-					if (num6 < num3)
+					float num7 = CoopUtil.Pos(item2.Value.Local).DistanceTo(at);
+					if (num7 < num3)
 					{
-						num3 = num6;
+						num3 = num7;
 					}
-					if (num6 <= 1.5f)
+					if (num7 <= 1.5f)
 					{
 						touched[item2.Key] = now;
 						flag = true;
 					}
 				}
 			}
-			foreach (KeyValuePair<int, NpcPuppet> ped2 in peds)
+			foreach (KeyValuePair<int, NpcPuppet> ped3 in peds)
 			{
-				if (Migratable(ped2.Value))
+				if (Shootable(ped3.Value))
 				{
-					float num7 = CoopUtil.Pos(ped2.Value.Handle).DistanceTo(at);
-					if (num7 < num3)
+					float num8 = Math.Min(CoopUtil.Pos(ped3.Value.Handle).DistanceTo(at), BoneDistance(ped3.Value.Handle, at));
+					if (num8 < num3)
 					{
-						num3 = num7;
+						num3 = num8;
 					}
-					if (num7 <= num2)
+					if (num8 <= num2)
 					{
-						num2 = num7;
-						num = ped2.Key;
-						ped = ped2.Value.Handle;
+						num2 = num8;
+						num = ped3.Key;
+						ped = ped3.Value.Handle;
+						yours = true;
 					}
 				}
 			}
@@ -1027,17 +1053,17 @@ public class WorldSync
 		{
 			shotsNearest = num3;
 		}
-		int num8 = remote?.PedHandle ?? 0;
-		if (num8 != 0 && CoopUtil.Exists(num8))
+		int num9 = remote?.PedHandle ?? 0;
+		if (num9 != 0 && CoopUtil.Exists(num9))
 		{
-			float num9 = Math.Min(CoopUtil.Pos(num8).DistanceTo(at), BoneDistance(num8, at));
-			if (num9 <= 1.5f && num9 < num2)
+			float num10 = Math.Min(CoopUtil.Pos(num9).DistanceTo(at), BoneDistance(num9, at));
+			if (num10 <= 1.5f && num10 < num2)
 			{
-				bool flag2 = IsHead(num8, at);
-				short num10 = WeaponDamage(weapon);
-				session.Send(CoopSession.HitPacket(seq, weapon, at.X, at.Y, at.Z, num10, flag2));
+				bool flag2 = IsHead(num9, at);
+				short num11 = WeaponDamage(weapon);
+				session.Send(CoopSession.HitPacket(seq, weapon, at.X, at.Y, at.Z, num11, flag2));
 				shotsPlayer++;
-				CoopUtil.Log("shot hit the other player (" + num10 + ((!flag2) ? string.Empty : ", head") + ")");
+				CoopUtil.Log("shot hit the other player (" + num11 + ((!flag2) ? string.Empty : ", head") + ")");
 				return true;
 			}
 		}
@@ -1050,7 +1076,7 @@ public class WorldSync
 			return false;
 		}
 		bool flag3 = IsHead(ped, at);
-		SendClaim(session, now, num, 2, seq, weapon, at, (short)((!flag3) ? WeaponDamage(weapon) : 1000), flag3);
+		SendClaim(session, now, num, 2, seq, weapon, at, (short)((!flag3) ? WeaponDamage(weapon) : 1000), flag3, yours);
 		shotsTheirPed++;
 		return true;
 	}
@@ -1096,8 +1122,8 @@ public class WorldSync
 		int id = m.Id;
 		if (m.HitDamage > 0 && (m.Seq == 0 || remote == null || remote.MarkShot(m.Seq)))
 		{
-			int num = (isHost ? id : 0);
-			if (!isHost && borrowed.TryGetValue(id, out var value))
+			int num = ((isHost || m.Yours) ? id : 0);
+			if (!isHost && !m.Yours && borrowed.TryGetValue(id, out var value))
 			{
 				num = value.Local;
 			}
@@ -1158,6 +1184,10 @@ public class WorldSync
 			{
 				text = "we're using it";
 			}
+		}
+		else if (m.Yours)
+		{
+			text = "it's ours and never changes owner (a cop or mission ped)";
 		}
 		else if (!borrowed.ContainsKey(id))
 		{
