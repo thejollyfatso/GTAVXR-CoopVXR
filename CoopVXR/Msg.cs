@@ -30,6 +30,10 @@ public class Msg
 
 	public HandState Hand;
 
+	public short HitDamage;
+
+	public bool Head;
+
 	public int Cash;
 
 	public string Channel;

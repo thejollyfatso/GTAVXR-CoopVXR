@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v1.0.1";
+	public const string Version = "v1.1";
 
 	private const int SendEveryMs = 50;
 
@@ -123,7 +123,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v1.0.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v1.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -568,7 +568,30 @@ public class CoopScript : Script
 			case MsgType.Handover:
 				world.OnHandover(item, session, now);
 				break;
+			case MsgType.Hit:
+				TakeHit(item);
+				break;
 			}
+		}
+	}
+
+	private void TakeHit(Msg m)
+	{
+		Vector3 target = new Vector3(m.X, m.Y, m.Z);
+		if (m.Seq != 0 && remote != null)
+		{
+			if (!remote.MarkShot(m.Seq))
+			{
+				return;
+			}
+			remote.ShowBullet(m.Weapon, target);
+		}
+		int handle = Game.Player.Character.Handle;
+		if (!CoopUtil.Dead(handle))
+		{
+			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, handle);
+			CoopUtil.ApplyHit(handle, m.HitDamage, m.Weapon, knockOver: false);
+			CoopUtil.Log("took a hit from the other player (" + ((m.Seq != 0) ? "shot" : "melee") + ", " + m.HitDamage + ((!m.Head) ? string.Empty : ", head") + "): health " + num + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, handle));
 		}
 	}
 
@@ -586,14 +609,19 @@ public class CoopScript : Script
 			{
 				shotSeq = 1;
 			}
-			session.Send(CoopSession.ShotPacket(shotSeq, weapon, at.X, at.Y, at.Z));
+			CoopUtil.LastShotAt = now;
+			bool flag2 = false;
 			try
 			{
-				world.LocalShot(now, session, shotSeq, weapon, at);
+				flag2 = world.LocalShot(now, session, shotSeq, weapon, at, remote);
 			}
 			catch (Exception ex)
 			{
 				CoopUtil.Log("shot claim error: " + ex.GetType().Name + ": " + ex.Message);
+			}
+			if (!flag2)
+			{
+				session.Send(CoopSession.ShotPacket(shotSeq, weapon, at.X, at.Y, at.Z));
 			}
 		}
 		wasShooting = flag;

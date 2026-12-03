@@ -240,7 +240,7 @@ public class WorldSync
 					Function.Call(Hash.SET_CURRENT_PED_WEAPON, Handle, weapon, true);
 				}
 			}
-			CheckHits(id, session);
+			CheckHits(id, world, session, now);
 			if (flag2)
 			{
 				int num3 = num2;
@@ -313,10 +313,15 @@ public class WorldSync
 			}
 		}
 
-		private void CheckHits(int id, CoopSession session)
+		private void CheckHits(int id, WorldSync world, CoopSession session, int now)
 		{
-			if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle) < 5000)
+			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle);
+			if (num < 5000)
 			{
+				if (CoopUtil.MeleeByLocal(Handle, now))
+				{
+					world.MeleeHit(session, now, id, 5000 - num);
+				}
 				CoopUtil.ClearHits(Handle);
 				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
 			}
@@ -326,7 +331,7 @@ public class WorldSync
 		{
 			if (Handle != 0 && CoopUtil.Exists(Handle))
 			{
-				CoopUtil.ShowShot(Handle, w, target);
+				CoopUtil.ShowShot(Handle, w, target, withDamage: true);
 			}
 		}
 
@@ -376,6 +381,12 @@ public class WorldSync
 
 	private const int DeadReturnMs = 30000;
 
+	private const int RefusedMs = 1000;
+
+	private const float HeadRadius = 0.25f;
+
+	private const int HeadshotDamage = 1000;
+
 	private readonly Dictionary<int, NpcPuppet> peds = new Dictionary<int, NpcPuppet>();
 
 	private readonly Dictionary<int, VehPuppet> vehs = new Dictionary<int, VehPuppet>();
@@ -405,6 +416,20 @@ public class WorldSync
 	private readonly Dictionary<int, int> cooldown = new Dictionary<int, int>();
 
 	private readonly Dictionary<int, int> claimsOut = new Dictionary<int, int>();
+
+	private readonly Dictionary<int, int> refused = new Dictionary<int, int>();
+
+	private int shotsTotal;
+
+	private int shotsTheirPed;
+
+	private int shotsPlayer;
+
+	private int shotsOurs;
+
+	private int nextShotLog;
+
+	private float shotsNearest = -1f;
 
 	private readonly List<Pending> pendingOut = new List<Pending>();
 
@@ -742,6 +767,12 @@ public class WorldSync
 		return d.TryGetValue(key, out value) && now - value < ms;
 	}
 
+	private bool Refused(int key, int now)
+	{
+		int value;
+		return refused.TryGetValue(key, out value) && now < value;
+	}
+
 	private bool Cooling(int key, int now)
 	{
 		int value;
@@ -769,7 +800,7 @@ public class WorldSync
 						break;
 					}
 					int key = item.Key;
-					if (!claimsOut.ContainsKey(key) && CoopUtil.Exists(key) && !CoopUtil.Dead(key))
+					if (!claimsOut.ContainsKey(key) && !Refused(key, now) && CoopUtil.Exists(key) && !CoopUtil.Dead(key))
 					{
 						Vector3 position = CoopUtil.Pos(key);
 						byte b = 0;
@@ -833,7 +864,7 @@ public class WorldSync
 			}
 			int key2 = ped.Key;
 			NpcPuppet value = ped.Value;
-			if (Migratable(value) && !claimsOut.ContainsKey(key2))
+			if (Migratable(value) && !claimsOut.ContainsKey(key2) && !Refused(key2, now))
 			{
 				Vector3 position2 = CoopUtil.Pos(value.Handle);
 				byte b2 = 0;
@@ -874,9 +905,26 @@ public class WorldSync
 
 	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at)
 	{
-		claimsOut[key] = now + 1000;
-		session.Send(CoopSession.ClaimPacket(key, reason, seq, weapon, at.X, at.Y, at.Z));
-		CoopUtil.Log("claim sent for ped " + key + " (" + ReasonText(reason) + ")");
+		SendClaim(session, now, key, reason, seq, weapon, at, 0, head: false);
+	}
+
+	private void SendClaim(CoopSession session, int now, int key, byte reason, ushort seq, uint weapon, Vector3 at, short damage, bool head)
+	{
+		if (damage > 0 || !claimsOut.ContainsKey(key))
+		{
+			claimsOut[key] = now + 1000;
+			touched[key] = now;
+			session.Send(CoopSession.ClaimPacket(key, reason, seq, weapon, at.X, at.Y, at.Z, damage, head));
+			CoopUtil.Log("claim sent for ped " + key + " (" + ReasonText(reason) + ((damage <= 0) ? string.Empty : (", hit " + damage + ((!head) ? string.Empty : " head"))) + ")");
+		}
+	}
+
+	public void MeleeHit(CoopSession session, int now, int key, int damage)
+	{
+		if (shared && damage > 0)
+		{
+			SendClaim(session, now, key, 3, 0, Unarmed, CoopUtil.Pos(Game.Player.Character.Handle), (short)Math.Min(damage, 32767), head: false);
+		}
 	}
 
 	private static string ReasonText(byte reason)
@@ -890,32 +938,51 @@ public class WorldSync
 		};
 	}
 
-	public void LocalShot(int now, CoopSession session, ushort seq, uint weapon, Vector3 at)
+	public bool LocalShot(int now, CoopSession session, ushort seq, uint weapon, Vector3 at, Remote remote)
 	{
+		shotsTotal++;
+		LogShots(now);
 		if (!shared)
 		{
-			return;
+			return false;
 		}
 		int num = 0;
+		int ped = 0;
 		float num2 = 1.5f;
+		float num3 = float.MaxValue;
+		bool flag = false;
 		if (isHost)
 		{
 			foreach (int sentPed in sentPeds)
 			{
-				if (CoopUtil.Exists(sentPed) && CoopUtil.Pos(sentPed).DistanceTo(at) <= 1.5f)
+				if (CoopUtil.Exists(sentPed))
 				{
-					touched[sentPed] = now;
+					float num4 = CoopUtil.Pos(sentPed).DistanceTo(at);
+					if (num4 < num3)
+					{
+						num3 = num4;
+					}
+					if (num4 <= 1.5f)
+					{
+						touched[sentPed] = now;
+						flag = true;
+					}
 				}
 			}
 			foreach (KeyValuePair<int, NpcPuppet> item in lent)
 			{
 				if (CoopUtil.Exists(item.Key) && !CoopUtil.Dead(item.Key))
 				{
-					float num3 = CoopUtil.Pos(item.Key).DistanceTo(at);
-					if (num3 <= num2)
+					float num5 = CoopUtil.Pos(item.Key).DistanceTo(at);
+					if (num5 < num3)
 					{
-						num2 = num3;
+						num3 = num5;
+					}
+					if (num5 <= num2)
+					{
+						num2 = num5;
 						num = item.Key;
+						ped = item.Key;
 					}
 				}
 			}
@@ -924,36 +991,126 @@ public class WorldSync
 		{
 			foreach (KeyValuePair<int, Borrowed> item2 in borrowed)
 			{
-				if (CoopUtil.Exists(item2.Value.Local) && CoopUtil.Pos(item2.Value.Local).DistanceTo(at) <= 1.5f)
+				if (CoopUtil.Exists(item2.Value.Local))
 				{
-					touched[item2.Key] = now;
+					float num6 = CoopUtil.Pos(item2.Value.Local).DistanceTo(at);
+					if (num6 < num3)
+					{
+						num3 = num6;
+					}
+					if (num6 <= 1.5f)
+					{
+						touched[item2.Key] = now;
+						flag = true;
+					}
 				}
 			}
-			foreach (KeyValuePair<int, NpcPuppet> ped in peds)
+			foreach (KeyValuePair<int, NpcPuppet> ped2 in peds)
 			{
-				if (Migratable(ped.Value))
+				if (Migratable(ped2.Value))
 				{
-					float num4 = CoopUtil.Pos(ped.Value.Handle).DistanceTo(at);
-					if (num4 <= num2)
+					float num7 = CoopUtil.Pos(ped2.Value.Handle).DistanceTo(at);
+					if (num7 < num3)
 					{
-						num2 = num4;
-						num = ped.Key;
+						num3 = num7;
+					}
+					if (num7 <= num2)
+					{
+						num2 = num7;
+						num = ped2.Key;
+						ped = ped2.Value.Handle;
 					}
 				}
 			}
 		}
-		if (num != 0 && !claimsOut.ContainsKey(num))
+		if (num3 < float.MaxValue && (shotsNearest < 0f || num3 < shotsNearest))
 		{
-			SendClaim(session, now, num, 2, seq, weapon, at);
+			shotsNearest = num3;
 		}
+		int num8 = remote?.PedHandle ?? 0;
+		if (num8 != 0 && CoopUtil.Exists(num8))
+		{
+			float num9 = Math.Min(CoopUtil.Pos(num8).DistanceTo(at), BoneDistance(num8, at));
+			if (num9 <= 1.5f && num9 < num2)
+			{
+				bool flag2 = IsHead(num8, at);
+				short num10 = WeaponDamage(weapon);
+				session.Send(CoopSession.HitPacket(seq, weapon, at.X, at.Y, at.Z, num10, flag2));
+				shotsPlayer++;
+				CoopUtil.Log("shot hit the other player (" + num10 + ((!flag2) ? string.Empty : ", head") + ")");
+				return true;
+			}
+		}
+		if (num == 0)
+		{
+			if (flag)
+			{
+				shotsOurs++;
+			}
+			return false;
+		}
+		bool flag3 = IsHead(ped, at);
+		SendClaim(session, now, num, 2, seq, weapon, at, (short)((!flag3) ? WeaponDamage(weapon) : 1000), flag3);
+		shotsTheirPed++;
+		return true;
+	}
+
+	private void LogShots(int now)
+	{
+		if (now >= nextShotLog)
+		{
+			if (nextShotLog != 0)
+			{
+				CoopUtil.Log("shots in the last 5 s: " + shotsTotal + " (on their peds " + shotsTheirPed + ", on the other player " + shotsPlayer + ", on our peds " + shotsOurs + ((!(shotsNearest >= 0f)) ? string.Empty : (", nearest ped " + shotsNearest.ToString("0.0") + " m")) + ((!shared) ? ", not in the shared area" : string.Empty) + ")");
+			}
+			nextShotLog = now + 5000;
+			shotsTotal = (shotsTheirPed = (shotsPlayer = (shotsOurs = 0)));
+			shotsNearest = -1f;
+		}
+	}
+
+	private static short WeaponDamage(uint weapon)
+	{
+		int val = (int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, weapon, 0));
+		return (short)Math.Max(1, Math.Min(32767, val));
+	}
+
+	private static bool IsHead(int ped, Vector3 at)
+	{
+		return Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, 31086, 0f, 0f, 0f).DistanceTo(at) <= 0.25f;
+	}
+
+	private static float BoneDistance(int ped, Vector3 at)
+	{
+		float num = float.MaxValue;
+		int[] array = new int[3] { 31086, 24818, 11816 };
+		foreach (int num2 in array)
+		{
+			num = Math.Min(num, Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, num2, 0f, 0f, 0f).DistanceTo(at));
+		}
+		return num;
 	}
 
 	public void OnClaim(Msg m, CoopSession session, Remote remote, int now)
 	{
 		int id = m.Id;
-		if (m.Seq != 0)
+		if (m.HitDamage > 0 && (m.Seq == 0 || remote == null || remote.MarkShot(m.Seq)))
 		{
-			remote?.Shoot(m.Weapon, new Vector3(m.X, m.Y, m.Z), m.Seq);
+			int num = (isHost ? id : 0);
+			if (!isHost && borrowed.TryGetValue(id, out var value))
+			{
+				num = value.Local;
+			}
+			if (m.Seq != 0)
+			{
+				remote?.ShowBullet(m.Weapon, new Vector3(m.X, m.Y, m.Z));
+			}
+			if (num != 0 && CoopUtil.Exists(num) && !CoopUtil.Puppets.Contains(num))
+			{
+				int num2 = Function.Call<int>(Hash.GET_ENTITY_HEALTH, num);
+				CoopUtil.ApplyHit(num, m.HitDamage, m.Weapon, m.Reason == 3);
+				CoopUtil.Log("their hit on ped " + id + " (" + ReasonText(m.Reason) + "): " + m.HitDamage + ((!m.Head) ? string.Empty : " head") + ", health " + num2 + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, num));
+			}
 		}
 		foreach (Pending item in pendingOut)
 		{
@@ -1032,6 +1189,7 @@ public class WorldSync
 		claimsOut.Remove(id);
 		if (m.Result == 0)
 		{
+			refused[id] = now + 1000;
 			CoopUtil.Log("claim for ped " + id + " refused by the other player");
 			return;
 		}
@@ -1057,6 +1215,7 @@ public class WorldSync
 			hand.Group = value.LentState.Group;
 			MakeReal(id, hand);
 			CoopUtil.Release(id);
+			touched[id] = now;
 			CoopUtil.Log("ped " + id + " is ours again (health " + hand.Health + ((m.Result != 2) ? string.Empty : ", dead") + ")");
 		}
 		else if (!peds.TryGetValue(id, out value2) || value2.Handle == 0 || !CoopUtil.Exists(value2.Handle))
@@ -1073,6 +1232,7 @@ public class WorldSync
 			{
 				Local = handle
 			};
+			touched[id] = now;
 			borrowedByLocal[handle] = id;
 			CoopUtil.Log("took over host ped " + id + " (health " + m.Hand.Health + "/" + m.Hand.MaxHealth + ")");
 		}
@@ -1579,6 +1739,7 @@ public class WorldSync
 		touched.Clear();
 		cooldown.Clear();
 		claimsOut.Clear();
+		refused.Clear();
 		pendingOut.Clear();
 		sentPeds.Clear();
 		shared = false;

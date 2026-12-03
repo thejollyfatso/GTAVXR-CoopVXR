@@ -265,7 +265,7 @@ public class Remote
 		}
 		ApplyAppearance(latest);
 		ApplyWeapon(latest.Weapon);
-		CheckHits(session);
+		CheckHits(session, now);
 		try
 		{
 			UpdateHands(now, pos);
@@ -488,10 +488,18 @@ public class Remote
 		}
 	}
 
-	private void CheckHits(CoopSession session)
+	private void CheckHits(CoopSession session, int now)
 	{
-		if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped) < 5000)
+		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
+		if (num < 5000)
 		{
+			if (CoopUtil.MeleeByLocal(ped, now))
+			{
+				Vector3 vector = CoopUtil.Pos(ped);
+				short num2 = (short)Math.Min(5000 - num, 400);
+				session.Send(CoopSession.HitPacket(0, CoopUtil.UnarmedHash, vector.X, vector.Y, vector.Z, num2, head: false));
+				CoopUtil.Log("melee hit the other player (" + num2 + ")");
+			}
 			CoopUtil.ClearHits(ped);
 			Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 		}
@@ -516,24 +524,35 @@ public class Remote
 
 	public void Shoot(uint weapon, Vector3 target, ushort seq)
 	{
-		if (seq != 0)
+		if ((seq == 0 || MarkShot(seq)) && ped != 0 && CoopUtil.Exists(ped))
 		{
-			if (shotsDone.Contains(seq))
-			{
-				return;
-			}
-			shotsDone.Add(seq);
-			shotsOrder.Add(seq);
-			while (shotsOrder.Count > 256)
-			{
-				shotsDone.Remove(shotsOrder[0]);
-				shotsOrder.RemoveAt(0);
-			}
+			ApplyWeapon(weapon);
+			CoopUtil.ShowShot(ped, weapon, target, withDamage: true);
 		}
+	}
+
+	public bool MarkShot(ushort seq)
+	{
+		if (shotsDone.Contains(seq))
+		{
+			return false;
+		}
+		shotsDone.Add(seq);
+		shotsOrder.Add(seq);
+		while (shotsOrder.Count > 256)
+		{
+			shotsDone.Remove(shotsOrder[0]);
+			shotsOrder.RemoveAt(0);
+		}
+		return true;
+	}
+
+	public void ShowBullet(uint weapon, Vector3 target)
+	{
 		if (ped != 0 && CoopUtil.Exists(ped))
 		{
 			ApplyWeapon(weapon);
-			CoopUtil.ShowShot(ped, weapon, target);
+			CoopUtil.ShowShot(ped, weapon, target, withDamage: false);
 		}
 	}
 

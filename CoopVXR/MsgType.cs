@@ -13,5 +13,6 @@ public enum MsgType : byte
 	Money,
 	Relay,
 	Claim,
-	Handover
+	Handover,
+	Hit
 }

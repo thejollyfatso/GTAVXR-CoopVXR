@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 109;
+	public const byte Protocol = 110;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 109)
+				if (m.Amount != 110)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)109 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)110 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)109);
+		binaryWriter.Write((short)110);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -434,7 +434,7 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
-	public static byte[] ClaimPacket(int key, byte reason, ushort seq, uint weapon, float x, float y, float z)
+	public static byte[] ClaimPacket(int key, byte reason, ushort seq, uint weapon, float x, float y, float z, short damage, bool head)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Claim, out ms);
@@ -445,6 +445,22 @@ public class CoopSession
 		binaryWriter.Write(x);
 		binaryWriter.Write(y);
 		binaryWriter.Write(z);
+		binaryWriter.Write(damage);
+		binaryWriter.Write(head);
+		return ms.ToArray();
+	}
+
+	public static byte[] HitPacket(ushort seq, uint weapon, float x, float y, float z, short damage, bool head)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Hit, out ms);
+		binaryWriter.Write(seq);
+		binaryWriter.Write(weapon);
+		binaryWriter.Write(x);
+		binaryWriter.Write(y);
+		binaryWriter.Write(z);
+		binaryWriter.Write(damage);
+		binaryWriter.Write(head);
 		return ms.ToArray();
 	}
 
@@ -550,6 +566,17 @@ public class CoopSession
 				msg2.X = binaryReader.ReadSingle();
 				msg2.Y = binaryReader.ReadSingle();
 				msg2.Z = binaryReader.ReadSingle();
+				msg2.HitDamage = binaryReader.ReadInt16();
+				msg2.Head = binaryReader.ReadBoolean();
+				break;
+			case MsgType.Hit:
+				msg2.Seq = binaryReader.ReadUInt16();
+				msg2.Weapon = binaryReader.ReadUInt32();
+				msg2.X = binaryReader.ReadSingle();
+				msg2.Y = binaryReader.ReadSingle();
+				msg2.Z = binaryReader.ReadSingle();
+				msg2.HitDamage = binaryReader.ReadInt16();
+				msg2.Head = binaryReader.ReadBoolean();
 				break;
 			case MsgType.Handover:
 				msg2.Id = binaryReader.ReadInt32();

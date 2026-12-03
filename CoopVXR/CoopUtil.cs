@@ -15,6 +15,10 @@ public static class CoopUtil
 
 	public static int RemoteDrivenVeh;
 
+	public static int LastShotAt = -100000;
+
+	public static readonly uint UnarmedHash = 2725352035u;
+
 	private static string lastLine;
 
 	private static int lastLineAt;
@@ -129,7 +133,7 @@ public static class CoopUtil
 		return a + num * k;
 	}
 
-	public static void ShowShot(int ped, uint weapon, Vector3 target)
+	public static void ShowShot(int ped, uint weapon, Vector3 target, bool withDamage)
 	{
 		Function.Call(Hash.REQUEST_WEAPON_ASSET, weapon, 31, 0);
 		Vector3 vector = Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, 57005, 0f, 0f, 0f);
@@ -142,8 +146,38 @@ public static class CoopUtil
 				vector = Function.Call<Vector3>(Hash.GET_WORLD_POSITION_OF_ENTITY_BONE, num, num2);
 			}
 		}
-		int val = (int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, weapon, 0));
+		int val = (withDamage ? ((int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, weapon, 0))) : 0);
 		Function.Call(Hash.SHOOT_SINGLE_BULLET_BETWEEN_COORDS, vector.X, vector.Y, vector.Z, target.X, target.Y, target.Z, Math.Max(0, val), true, weapon, ped, true, false, -1f);
+	}
+
+	public static void ApplyHit(int ped, int damage, uint weapon, bool knockOver)
+	{
+		if (damage > 0 && Exists(ped) && !Dead(ped))
+		{
+			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
+			Function.Call(Hash.APPLY_DAMAGE_TO_PED, ped, damage, false, 0, weapon);
+			if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped) >= num)
+			{
+				Function.Call(Hash.SET_ENTITY_HEALTH, ped, Math.Max(0, num - damage), 0, 0);
+			}
+			if (knockOver && !Dead(ped) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, ped))
+			{
+				Function.Call(Hash.SET_PED_TO_RAGDOLL, ped, 800, 1500, 0, false, false, false);
+			}
+		}
+	}
+
+	public static bool MeleeByLocal(int puppet, int now)
+	{
+		if (now - LastShotAt < 300)
+		{
+			return false;
+		}
+		if (!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_WEAPON, puppet, 0, 1))
+		{
+			return false;
+		}
+		return Pos(puppet).DistanceTo(Pos(Game.Player.Character.Handle)) <= 2.5f;
 	}
 
 	public static void Log(string s)
