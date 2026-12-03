@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using GTA;
 using GTA.Math;
 using GTA.Native;
@@ -10,19 +11,23 @@ using GTA.UI;
 
 public class CoopModSync : Script
 {
-	public const string Version = "v1";
+	public const string Version = "v2";
 
 	private const string Channel = "CoopModSync";
 
-	private const byte Format = 1;
+	private const byte Format = 2;
 
 	private const byte KindGive = 1;
 
 	private const byte KindGiveBack = 2;
 
-	private const int RelayApi = 1;
+	private const byte KindHolding = 3;
 
-	private const int Dial420Api = 1;
+	private const byte KindNotHolding = 4;
+
+	private const int RelayApi = 2;
+
+	private const int Dial420Api = 2;
 
 	private const string ModDial420 = "dial420";
 
@@ -48,11 +53,19 @@ public class CoopModSync : Script
 
 	private MethodInfo relayTake;
 
+	private MethodInfo relayPeerPed;
+
 	private MethodInfo dialHeld;
 
 	private MethodInfo dialTake;
 
 	private MethodInfo dialGive;
+
+	private MethodInfo dialHeldModel;
+
+	private MethodInfo dialHeldBone;
+
+	private MethodInfo dialHeldAttach;
 
 	private bool relayOk;
 
@@ -67,6 +80,38 @@ public class CoopModSync : Script
 	private int bindUntil = -1;
 
 	private bool warnedFormat;
+
+	private const int ResendMs = 5000;
+
+	private const int PollMs = 200;
+
+	private int heldModel;
+
+	private int heldBone;
+
+	private float[] heldAt;
+
+	private bool wasConnected;
+
+	private int nextPoll;
+
+	private int nextResend;
+
+	private int wantModel;
+
+	private int wantBone;
+
+	private float[] wantAt;
+
+	private int prop;
+
+	private int propPed;
+
+	private int loadModel;
+
+	private int loadUntil;
+
+	private int failedModel;
 
 	private static readonly int HashFlashhand = Joaat("cellphone_flashhand");
 
@@ -104,7 +149,7 @@ public class CoopModSync : Script
 		Load();
 		base.Tick += OnTick;
 		base.Aborted += OnAborted;
-		Log("loaded v1, give contact at slot " + giveIndex + ", within " + Num(giveMetres) + " m");
+		Log("loaded v2, give contact at slot " + giveIndex + ", within " + Num(giveMetres) + " m");
 	}
 
 	private void Bind(int now)
@@ -126,7 +171,7 @@ public class CoopModSync : Script
 		if (!relayFinal)
 		{
 			Type t = FindType("CoopRelay");
-			string text = Check(t, 1);
+			string text = Check(t, 2);
 			if (text == null)
 			{
 				relayConnected = Method(t, "IsConnected");
@@ -134,7 +179,8 @@ public class CoopModSync : Script
 				relayPeerPos = Method(t, "PeerPosition");
 				relaySend = Method(t, "Send");
 				relayTake = Method(t, "Take");
-				relayOk = relayConnected != null && relayPeerName != null && relayPeerPos != null && relaySend != null && relayTake != null;
+				relayPeerPed = Method(t, "PeerPed");
+				relayOk = relayConnected != null && relayPeerName != null && relayPeerPos != null && relaySend != null && relayTake != null && relayPeerPed != null;
 				if (!relayOk)
 				{
 					text = "a method is missing";
@@ -143,12 +189,12 @@ public class CoopModSync : Script
 			if (relayOk)
 			{
 				relayFinal = true;
-				Log("CoopVXR relay API " + 1 + " found");
+				Log("CoopVXR relay API " + 2 + " found");
 			}
 			else if (flag)
 			{
 				relayFinal = true;
-				Log("CoopVXR relay off: " + text + " (needs CoopVXR v0.9a or later)");
+				Log("CoopVXR relay off: " + text + " (needs CoopVXR v0.9b)");
 			}
 		}
 		if (dialFinal)
@@ -156,13 +202,16 @@ public class CoopModSync : Script
 			return;
 		}
 		Type t2 = FindType("Dial420Api");
-		string text2 = Check(t2, 1);
+		string text2 = Check(t2, 2);
 		if (text2 == null)
 		{
 			dialHeld = Method(t2, "Held");
 			dialTake = Method(t2, "Take");
 			dialGive = Method(t2, "Give");
-			dialOk = dialHeld != null && dialTake != null && dialGive != null;
+			dialHeldModel = Method(t2, "HeldModel");
+			dialHeldBone = Method(t2, "HeldBone");
+			dialHeldAttach = Method(t2, "HeldAttach");
+			dialOk = dialHeld != null && dialTake != null && dialGive != null && dialHeldModel != null && dialHeldBone != null && dialHeldAttach != null;
 			if (!dialOk)
 			{
 				text2 = "a method is missing";
@@ -171,12 +220,12 @@ public class CoopModSync : Script
 		if (dialOk)
 		{
 			dialFinal = true;
-			Log("Dial420 API " + 1 + " found");
+			Log("Dial420 API " + 2 + " found");
 		}
 		else if (flag)
 		{
 			dialFinal = true;
-			Log("Dial420 part off: " + text2 + " (needs Dial420 v4 or later)");
+			Log("Dial420 part off: " + text2 + " (needs Dial420 v4.9)");
 		}
 	}
 
@@ -289,6 +338,22 @@ public class CoopModSync : Script
 		{
 			LogOnce("receive error: " + ex3.GetType().Name + ": " + ex3.Message);
 		}
+		try
+		{
+			SendHeld(gameTime);
+		}
+		catch (Exception ex4)
+		{
+			LogOnce("held prop send error: " + ex4.GetType().Name + ": " + ex4.Message);
+		}
+		try
+		{
+			PuppetProp(gameTime);
+		}
+		catch (Exception ex5)
+		{
+			LogOnce("puppet prop error: " + ex5.GetType().Name + ": " + ex5.Message);
+		}
 	}
 
 	private void OnAborted(object sender, EventArgs e)
@@ -296,6 +361,13 @@ public class CoopModSync : Script
 		try
 		{
 			StopDial();
+		}
+		catch (Exception)
+		{
+		}
+		try
+		{
+			RemovePuppetProp();
 		}
 		catch (Exception)
 		{
@@ -333,7 +405,7 @@ public class CoopModSync : Script
 	{
 		if (!dialOk)
 		{
-			Text("Give", "Dial420 v4 isn't running.");
+			Text("Give", "Dial420 v4.9 isn't running.");
 		}
 		else if (!Connected())
 		{
@@ -372,7 +444,7 @@ public class CoopModSync : Script
 		}
 		MemoryStream memoryStream = new MemoryStream();
 		BinaryWriter binaryWriter = new BinaryWriter(memoryStream);
-		binaryWriter.Write((byte)1);
+		binaryWriter.Write((byte)2);
 		binaryWriter.Write(kind);
 		binaryWriter.Write(mod);
 		binaryWriter.Write(item);
@@ -381,22 +453,58 @@ public class CoopModSync : Script
 
 	private void Receive()
 	{
-		if (!relayOk || !(Call(relayTake, "CoopModSync") is byte[][] array))
+		if (relayOk && Call(relayTake, "CoopModSync") is byte[][] array)
 		{
-			return;
+			for (int i = 0; i < array.Length; i++)
+			{
+				Handle(array[i]);
+			}
 		}
-		for (int i = 0; i < array.Length; i++)
+	}
+
+	private void Handle(byte[] data)
+	{
+		try
 		{
-			if (!Parse(array[i], out var kind, out var mod, out var item))
+			BinaryReader binaryReader = new BinaryReader(new MemoryStream(data));
+			byte b = binaryReader.ReadByte();
+			if (b != 2)
 			{
-				continue;
+				Log("received format " + b + ", this CoopModSync is format " + (byte)2 + ": ignored");
+				if (!warnedFormat)
+				{
+					warnedFormat = true;
+					Text("Co-op", PeerName() + " has a different CoopModSync version.");
+				}
+				return;
 			}
-			if (mod != "dial420" || item != "joint")
+			byte b2 = binaryReader.ReadByte();
+			string text = binaryReader.ReadString();
+			switch (b2)
 			{
-				Log("received '" + mod + "/" + item + "': not something this version knows; lost");
-				continue;
+			case 3:
+			{
+				int model = binaryReader.ReadInt32();
+				int bone = binaryReader.ReadInt32();
+				float[] array = new float[6];
+				for (int i = 0; i < 6; i++)
+				{
+					array[i] = binaryReader.ReadSingle();
+				}
+				GotHolding(text, model, bone, array);
+				return;
 			}
-			switch (kind)
+			case 4:
+				GotHolding(text, 0, 0, null);
+				return;
+			}
+			string text2 = binaryReader.ReadString();
+			if (text != "dial420" || text2 != "joint")
+			{
+				Log("received '" + text + "/" + text2 + "': not something this version knows; lost");
+				return;
+			}
+			switch (b2)
 			{
 			case 1:
 				GotJoint();
@@ -406,35 +514,9 @@ public class CoopModSync : Script
 				break;
 			}
 		}
-	}
-
-	private bool Parse(byte[] data, out byte kind, out string mod, out string item)
-	{
-		kind = 0;
-		mod = (item = null);
-		try
-		{
-			BinaryReader binaryReader = new BinaryReader(new MemoryStream(data));
-			byte b = binaryReader.ReadByte();
-			if (b != 1)
-			{
-				Log("received format " + b + ", this CoopModSync is format " + (byte)1 + ": ignored");
-				if (!warnedFormat)
-				{
-					warnedFormat = true;
-					Text("Co-op", PeerName() + " has a different CoopModSync version.");
-				}
-				return false;
-			}
-			kind = binaryReader.ReadByte();
-			mod = binaryReader.ReadString();
-			item = binaryReader.ReadString();
-			return true;
-		}
 		catch (Exception)
 		{
 			Log("received a broken packet: ignored");
-			return false;
 		}
 	}
 
@@ -447,7 +529,7 @@ public class CoopModSync : Script
 			Log("got a joint from " + text);
 			return;
 		}
-		string text2 = (dialOk ? "can't take it right now (already holding one, dead or loading)" : "Dial420 v4 isn't running");
+		string text2 = (dialOk ? "can't take it right now (already holding one, dead or loading)" : "Dial420 v4.9 isn't running");
 		Log("got a joint from " + text + " but " + text2 + ": sending it back");
 		if (!Send(2, "dial420", "joint"))
 		{
@@ -467,6 +549,254 @@ public class CoopModSync : Script
 		{
 			Text("Give", text + " couldn't take the joint, and it couldn't go back in your hand. It's lost.");
 			Log("joint came back from " + text + " but couldn't be put in your hand: lost");
+		}
+	}
+
+	private void SendHeld(int now)
+	{
+		if (!Connected())
+		{
+			wasConnected = false;
+		}
+		else
+		{
+			if (!dialOk || now < nextPoll)
+			{
+				return;
+			}
+			nextPoll = now + 200;
+			int? num = Call(dialHeldModel) as int?;
+			int num2 = (num.HasValue ? num.Value : 0);
+			int num3 = 0;
+			float[] array = null;
+			if (num2 != 0)
+			{
+				int? num4 = Call(dialHeldBone) as int?;
+				num3 = (num4.HasValue ? num4.Value : 0);
+				array = Call(dialHeldAttach) as float[];
+				if (num3 == 0 || array == null || array.Length < 6)
+				{
+					num2 = 0;
+					num3 = 0;
+					array = null;
+				}
+			}
+			if (!dialOk)
+			{
+				return;
+			}
+			bool flag = num2 != heldModel || num3 != heldBone || !Same(array, heldAt);
+			if ((flag || !wasConnected || now >= nextResend) && ((num2 == 0) ? SendNotHolding("dial420") : SendHolding("dial420", num2, num3, array)))
+			{
+				if (flag || !wasConnected)
+				{
+					Log((num2 == 0) ? "sent: not holding anything" : "sent: holding the joint");
+				}
+				heldModel = num2;
+				heldBone = num3;
+				heldAt = array;
+				wasConnected = true;
+				nextResend = now + 5000;
+			}
+		}
+	}
+
+	private static bool Same(float[] a, float[] b)
+	{
+		if (a == null || b == null)
+		{
+			return a == b;
+		}
+		if (a.Length != b.Length)
+		{
+			return false;
+		}
+		for (int i = 0; i < a.Length; i++)
+		{
+			if (a[i] != b[i])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private bool SendHolding(string mod, int model, int bone, float[] at)
+	{
+		if (!relayOk)
+		{
+			return false;
+		}
+		MemoryStream memoryStream = new MemoryStream();
+		BinaryWriter binaryWriter = new BinaryWriter(memoryStream);
+		binaryWriter.Write((byte)2);
+		binaryWriter.Write((byte)3);
+		binaryWriter.Write(mod);
+		binaryWriter.Write(model);
+		binaryWriter.Write(bone);
+		for (int i = 0; i < 6; i++)
+		{
+			binaryWriter.Write(at[i]);
+		}
+		return Call(relaySend, "CoopModSync", memoryStream.ToArray()) as bool? == true;
+	}
+
+	private bool SendNotHolding(string mod)
+	{
+		if (!relayOk)
+		{
+			return false;
+		}
+		MemoryStream memoryStream = new MemoryStream();
+		BinaryWriter binaryWriter = new BinaryWriter(memoryStream);
+		binaryWriter.Write((byte)2);
+		binaryWriter.Write((byte)4);
+		binaryWriter.Write(mod);
+		return Call(relaySend, "CoopModSync", memoryStream.ToArray()) as bool? == true;
+	}
+
+	private void GotHolding(string mod, int model, int bone, float[] at)
+	{
+		if (mod != "dial420")
+		{
+			Log("received a held prop from '" + mod + "': not something this version knows; ignored");
+		}
+		else if (model != wantModel || bone != wantBone || !Same(at, wantAt))
+		{
+			Log((model == 0) ? "the other player isn't holding anything" : "the other player is holding a joint");
+			wantModel = model;
+			wantBone = bone;
+			wantAt = at;
+			failedModel = 0;
+			RemovePuppetProp();
+		}
+	}
+
+	private void PuppetProp(int now)
+	{
+		if (!Connected())
+		{
+			if (wantModel != 0 || prop != 0)
+			{
+				Log("not connected: puppet prop removed");
+			}
+			wantModel = 0;
+			wantBone = 0;
+			wantAt = null;
+			RemovePuppetProp();
+			return;
+		}
+		if (wantModel == 0)
+		{
+			if (prop != 0)
+			{
+				RemovePuppetProp();
+			}
+			return;
+		}
+		int? num = Call(relayPeerPed) as int?;
+		int num2 = (num.HasValue ? num.Value : 0);
+		if (num2 == 0 || !Function.Call<bool>(Hash.DOES_ENTITY_EXIST, num2))
+		{
+			if (prop != 0)
+			{
+				RemovePuppetProp();
+			}
+			return;
+		}
+		if (prop != 0 && (propPed != num2 || !Function.Call<bool>(Hash.DOES_ENTITY_EXIST, prop) || !Function.Call<bool>(Hash.IS_ENTITY_ATTACHED_TO_ENTITY, prop, num2)))
+		{
+			RemovePuppetProp();
+		}
+		if (prop == 0)
+		{
+			if (wantModel == failedModel || !ModelReady(wantModel, now))
+			{
+				return;
+			}
+			Vector3 vector = Function.Call<Vector3>(Hash.GET_ENTITY_COORDS, num2, true);
+			int num3 = Function.Call<int>(Hash.CREATE_OBJECT, wantModel, vector.X, vector.Y, vector.Z + 0.5f, false, false, false);
+			Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, wantModel);
+			loadModel = 0;
+			if (num3 == 0)
+			{
+				failedModel = wantModel;
+				Log("puppet prop didn't spawn");
+				return;
+			}
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, num3, true, true);
+			Function.Call(Hash.SET_ENTITY_COLLISION, num3, false, false);
+			int num4 = Function.Call<int>(Hash.GET_PED_BONE_INDEX, num2, wantBone);
+			Function.Call(Hash.ATTACH_ENTITY_TO_ENTITY, num3, num2, num4, wantAt[0], wantAt[1], wantAt[2], wantAt[3], wantAt[4], wantAt[5], true, true, false, true, 2, true, false);
+			prop = num3;
+			propPed = num2;
+			Log("puppet prop attached");
+		}
+		bool flag = Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, num2, false);
+		Function.Call(Hash.SET_ENTITY_VISIBLE, prop, !flag, false);
+	}
+
+	private bool ModelReady(int model, int now)
+	{
+		if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, model))
+		{
+			failedModel = model;
+			Log("puppet prop model isn't in the game files");
+			return false;
+		}
+		if (Function.Call<bool>(Hash.HAS_MODEL_LOADED, model))
+		{
+			return true;
+		}
+		if (loadModel != model)
+		{
+			loadModel = model;
+			loadUntil = now + 5000;
+		}
+		if (now > loadUntil)
+		{
+			failedModel = model;
+			loadModel = 0;
+			Log("puppet prop model didn't load");
+			return false;
+		}
+		Function.Call(Hash.REQUEST_MODEL, model);
+		return false;
+	}
+
+	private void RemovePuppetProp()
+	{
+		if (prop != 0)
+		{
+			DeleteEntity(prop);
+		}
+		prop = 0;
+		propPed = 0;
+	}
+
+	private static void DeleteEntity(int h)
+	{
+		if (h == 0 || !Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h))
+		{
+			return;
+		}
+		try
+		{
+			Function.Call(Hash.DETACH_ENTITY, h, true, true);
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, h, true, true);
+			IntPtr intPtr = Marshal.AllocHGlobal(8);
+			try
+			{
+				Marshal.WriteInt64(intPtr, 0, h);
+				Function.Call(Hash.DELETE_ENTITY, intPtr);
+			}
+			finally
+			{
+				Marshal.FreeHGlobal(intPtr);
+			}
+		}
+		catch (Exception)
+		{
 		}
 	}
 
