@@ -55,7 +55,7 @@ public class Remote
 
 	private readonly HashSet<ushort> shotsDone = new HashSet<ushort>();
 
-	private readonly Queue<ushort> shotsOrder = new Queue<ushort>();
+	private readonly List<ushort> shotsOrder = new List<ushort>();
 
 	private int targetL;
 
@@ -523,10 +523,11 @@ public class Remote
 				return;
 			}
 			shotsDone.Add(seq);
-			shotsOrder.Enqueue(seq);
+			shotsOrder.Add(seq);
 			while (shotsOrder.Count > 256)
 			{
-				shotsDone.Remove(shotsOrder.Dequeue());
+				shotsDone.Remove(shotsOrder[0]);
+				shotsOrder.RemoveAt(0);
 			}
 		}
 		if (ped != 0 && CoopUtil.Exists(ped))
