@@ -365,8 +365,6 @@ public class WorldSync
 
 	private const float ContactRadius = 1.2f;
 
-	private const float TouchRadius = 1.5f;
-
 	private const int ClaimsPerTick = 4;
 
 	private const int HandoverDelayMs = 150;
@@ -382,6 +380,8 @@ public class WorldSync
 	private const int DeadReturnMs = 30000;
 
 	private const int RefusedMs = 1000;
+
+	private const float OccupantRadius = 0.6f;
 
 	private const float HeadRadius = 0.25f;
 
@@ -428,8 +428,6 @@ public class WorldSync
 	private int shotsOurs;
 
 	private int nextShotLog;
-
-	private float shotsNearest = -1f;
 
 	private readonly List<Pending> pendingOut = new List<Pending>();
 
@@ -943,140 +941,96 @@ public class WorldSync
 		};
 	}
 
-	public bool LocalShot(int now, CoopSession session, ushort seq, uint weapon, Vector3 at, Remote remote)
+	public bool LocalShot(int now, CoopSession session, ushort seq, uint weapon, Vector3 at, int hit, Remote remote)
 	{
 		shotsTotal++;
 		LogShots(now);
-		if (!shared)
+		if (!shared || hit == 0)
 		{
 			return false;
 		}
-		int num = 0;
-		int ped = 0;
-		bool yours = false;
-		float num2 = 1.5f;
-		float num3 = float.MaxValue;
-		bool flag = false;
+		if (Function.Call<int>(Hash.GET_ENTITY_TYPE, hit) == 2)
+		{
+			int num = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, hit);
+			for (int i = -1; i < num; i++)
+			{
+				int num2 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, hit, i, false);
+				if (num2 != 0)
+				{
+					float num3 = Math.Min(Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, num2, 31086, 0f, 0f, 0f).DistanceTo(at), Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, num2, 24818, 0f, 0f, 0f).DistanceTo(at));
+					if (num3 <= 0.6f)
+					{
+						hit = num2;
+						break;
+					}
+				}
+			}
+		}
+		if (remote != null && hit == remote.PedHandle)
+		{
+			bool flag = IsHead(hit, at);
+			short num4 = WeaponDamage(weapon);
+			session.Send(CoopSession.HitPacket(seq, weapon, at.X, at.Y, at.Z, num4, flag));
+			shotsPlayer++;
+			CoopUtil.Log("shot hit the other player (" + num4 + ((!flag) ? string.Empty : ", head") + ")");
+			return true;
+		}
+		int num5 = 0;
+		bool flag2 = false;
 		if (isHost)
 		{
-			foreach (int sentPed in sentPeds)
+			if (lent.ContainsKey(hit))
 			{
-				if (CoopUtil.Exists(sentPed))
+				num5 = hit;
+				flag2 = false;
+			}
+			else
+			{
+				foreach (KeyValuePair<int, NpcPuppet> ped in peds)
 				{
-					float num4 = CoopUtil.Pos(sentPed).DistanceTo(at);
-					if (num4 < num3)
+					if (ped.Value.Handle == hit && Shootable(ped.Value))
 					{
-						num3 = num4;
-					}
-					if (num4 <= 1.5f)
-					{
-						touched[sentPed] = now;
-						flag = true;
+						num5 = ped.Key;
+						flag2 = true;
+						break;
 					}
 				}
 			}
-			foreach (KeyValuePair<int, NpcPuppet> item in lent)
+			if (num5 == 0 && sentPeds.Contains(hit))
 			{
-				if (CoopUtil.Exists(item.Key) && !CoopUtil.Dead(item.Key))
-				{
-					float num5 = Math.Min(CoopUtil.Pos(item.Key).DistanceTo(at), BoneDistance(item.Key, at));
-					if (num5 < num3)
-					{
-						num3 = num5;
-					}
-					if (num5 <= num2)
-					{
-						num2 = num5;
-						num = item.Key;
-						ped = item.Key;
-						yours = false;
-					}
-				}
-			}
-			foreach (KeyValuePair<int, NpcPuppet> ped2 in peds)
-			{
-				if (Shootable(ped2.Value))
-				{
-					float num6 = Math.Min(CoopUtil.Pos(ped2.Value.Handle).DistanceTo(at), BoneDistance(ped2.Value.Handle, at));
-					if (num6 < num3)
-					{
-						num3 = num6;
-					}
-					if (num6 <= num2)
-					{
-						num2 = num6;
-						num = ped2.Key;
-						ped = ped2.Value.Handle;
-						yours = true;
-					}
-				}
+				touched[hit] = now;
+				shotsOurs++;
+				return false;
 			}
 		}
 		else
 		{
-			foreach (KeyValuePair<int, Borrowed> item2 in borrowed)
+			if (borrowedByLocal.TryGetValue(hit, out var value))
 			{
-				if (CoopUtil.Exists(item2.Value.Local))
-				{
-					float num7 = CoopUtil.Pos(item2.Value.Local).DistanceTo(at);
-					if (num7 < num3)
-					{
-						num3 = num7;
-					}
-					if (num7 <= 1.5f)
-					{
-						touched[item2.Key] = now;
-						flag = true;
-					}
-				}
-			}
-			foreach (KeyValuePair<int, NpcPuppet> ped3 in peds)
-			{
-				if (Shootable(ped3.Value))
-				{
-					float num8 = Math.Min(CoopUtil.Pos(ped3.Value.Handle).DistanceTo(at), BoneDistance(ped3.Value.Handle, at));
-					if (num8 < num3)
-					{
-						num3 = num8;
-					}
-					if (num8 <= num2)
-					{
-						num2 = num8;
-						num = ped3.Key;
-						ped = ped3.Value.Handle;
-						yours = true;
-					}
-				}
-			}
-		}
-		if (num3 < float.MaxValue && (shotsNearest < 0f || num3 < shotsNearest))
-		{
-			shotsNearest = num3;
-		}
-		int num9 = remote?.PedHandle ?? 0;
-		if (num9 != 0 && CoopUtil.Exists(num9))
-		{
-			float num10 = Math.Min(CoopUtil.Pos(num9).DistanceTo(at), BoneDistance(num9, at));
-			if (num10 <= 1.5f && num10 < num2)
-			{
-				bool flag2 = IsHead(num9, at);
-				short num11 = WeaponDamage(weapon);
-				session.Send(CoopSession.HitPacket(seq, weapon, at.X, at.Y, at.Z, num11, flag2));
-				shotsPlayer++;
-				CoopUtil.Log("shot hit the other player (" + num11 + ((!flag2) ? string.Empty : ", head") + ")");
-				return true;
-			}
-		}
-		if (num == 0)
-		{
-			if (flag)
-			{
+				touched[value] = now;
 				shotsOurs++;
+				return false;
 			}
+			foreach (KeyValuePair<int, NpcPuppet> ped2 in peds)
+			{
+				if (ped2.Value.Handle == hit && Shootable(ped2.Value))
+				{
+					num5 = ped2.Key;
+					flag2 = true;
+					break;
+				}
+			}
+		}
+		if (num5 == 0)
+		{
 			return false;
 		}
-		bool flag3 = IsHead(ped, at);
-		SendClaim(session, now, num, 2, seq, weapon, at, (short)((!flag3) ? WeaponDamage(weapon) : 1000), flag3, yours);
+		if (isHost && !flag2 && (!CoopUtil.Exists(hit) || CoopUtil.Dead(hit)))
+		{
+			return false;
+		}
+		bool flag3 = IsHead(hit, at);
+		SendClaim(session, now, num5, 2, seq, weapon, at, (short)((!flag3) ? WeaponDamage(weapon) : 1000), flag3, flag2);
 		shotsTheirPed++;
 		return true;
 	}
@@ -1087,11 +1041,10 @@ public class WorldSync
 		{
 			if (nextShotLog != 0)
 			{
-				CoopUtil.Log("shots in the last 5 s: " + shotsTotal + " (on their peds " + shotsTheirPed + ", on the other player " + shotsPlayer + ", on our peds " + shotsOurs + ((!(shotsNearest >= 0f)) ? string.Empty : (", nearest ped " + shotsNearest.ToString("0.0") + " m")) + ((!shared) ? ", not in the shared area" : string.Empty) + ")");
+				CoopUtil.Log("shots in the last 5 s: " + shotsTotal + " (on their peds " + shotsTheirPed + ", on the other player " + shotsPlayer + ", on our peds " + shotsOurs + ((!shared) ? ", not in the shared area" : string.Empty) + ")");
 			}
 			nextShotLog = now + 5000;
 			shotsTotal = (shotsTheirPed = (shotsPlayer = (shotsOurs = 0)));
-			shotsNearest = -1f;
 		}
 	}
 
@@ -1104,17 +1057,6 @@ public class WorldSync
 	private static bool IsHead(int ped, Vector3 at)
 	{
 		return Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, 31086, 0f, 0f, 0f).DistanceTo(at) <= 0.25f;
-	}
-
-	private static float BoneDistance(int ped, Vector3 at)
-	{
-		float num = float.MaxValue;
-		int[] array = new int[3] { 31086, 24818, 11816 };
-		foreach (int num2 in array)
-		{
-			num = Math.Min(num, Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, num2, 0f, 0f, 0f).DistanceTo(at));
-		}
-		return num;
 	}
 
 	public void OnClaim(Msg m, CoopSession session, Remote remote, int now)

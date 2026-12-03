@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v1.1.1";
+	public const string Version = "v1.2";
 
 	private const int SendEveryMs = 50;
 
@@ -58,6 +58,8 @@ public class CoopScript : Script
 	private readonly List<string> relayChannels = new List<string>();
 
 	private readonly List<byte[]> relayData = new List<byte[]>();
+
+	private const int BarrelFlags = 287;
 
 	private readonly List<Contact> contacts = new List<Contact>();
 
@@ -127,7 +129,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v1.1.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v1.2, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -614,8 +616,12 @@ public class CoopScript : Script
 		clipWeapon = num;
 		if (flag)
 		{
-			OutputArgument outputArgument2 = new OutputArgument();
-			Vector3 at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument2)) ? AimPoint() : outputArgument2.GetResult<Vector3>());
+			if (!Barrel(handle, out var at, out var hit))
+			{
+				OutputArgument outputArgument2 = new OutputArgument();
+				at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument2)) ? AimPoint() : outputArgument2.GetResult<Vector3>());
+				hit = 0;
+			}
 			shotSeq++;
 			if (shotSeq == 0)
 			{
@@ -625,7 +631,7 @@ public class CoopScript : Script
 			bool flag2 = false;
 			try
 			{
-				flag2 = world.LocalShot(now, session, shotSeq, num, at, remote);
+				flag2 = world.LocalShot(now, session, shotSeq, num, at, hit, remote);
 			}
 			catch (Exception ex)
 			{
@@ -642,6 +648,54 @@ public class CoopScript : Script
 			nextSend = now + 50;
 			session.Send(CoopSession.StatePacket(Capture(handle, now)));
 		}
+	}
+
+	private static bool Barrel(int me, out Vector3 at, out int hit)
+	{
+		at = Vector3.Zero;
+		hit = 0;
+		int num = Function.Call<int>(Hash.GET_CURRENT_PED_WEAPON_ENTITY_INDEX, me, false);
+		if (num == 0 || !CoopUtil.Exists(num))
+		{
+			return false;
+		}
+		int num2 = Function.Call<int>(Hash.GET_ENTITY_BONE_INDEX_BY_NAME, num, "gun_muzzle");
+		if (num2 == -1)
+		{
+			return false;
+		}
+		Vector3 vector = Function.Call<Vector3>(Hash.GET_WORLD_POSITION_OF_ENTITY_BONE, num, num2);
+		Vector3 vector2 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS, num, vector.X, vector.Y, vector.Z);
+		float num3 = Math.Abs(vector2.X);
+		float num4 = Math.Abs(vector2.Y);
+		float num5 = Math.Abs(vector2.Z);
+		Vector3 vector3 = ((num3 >= num4 && num3 >= num5) ? new Vector3(Math.Sign(vector2.X), 0f, 0f) : ((!(num4 >= num5)) ? new Vector3(0f, 0f, Math.Sign(vector2.Z)) : new Vector3(0f, Math.Sign(vector2.Y), 0f)));
+		Vector3 vector4 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, num, 0f, 0f, 0f);
+		Vector3 vector5 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, num, vector3.X, vector3.Y, vector3.Z);
+		Vector3 vector6 = vector5 - vector4;
+		float num6 = vector6.Length();
+		if (num6 < 0.0001f)
+		{
+			return false;
+		}
+		vector6 *= 1f / num6;
+		Vector3 vector7 = vector + vector6 * 0.05f;
+		Vector3 vector8 = vector + vector6 * 200f;
+		int num7 = Function.Call<int>(Hash.START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE, vector7.X, vector7.Y, vector7.Z, vector8.X, vector8.Y, vector8.Z, 287, me, 7);
+		OutputArgument outputArgument = new OutputArgument();
+		OutputArgument outputArgument2 = new OutputArgument();
+		OutputArgument outputArgument3 = new OutputArgument();
+		OutputArgument outputArgument4 = new OutputArgument();
+		Function.Call<int>(Hash.GET_SHAPE_TEST_RESULT, num7, outputArgument, outputArgument2, outputArgument3, outputArgument4);
+		if (!outputArgument.GetResult<bool>())
+		{
+			at = vector8;
+			return true;
+		}
+		at = outputArgument2.GetResult<Vector3>();
+		int result = outputArgument4.GetResult<int>();
+		hit = ((result != 0 && CoopUtil.Exists(result)) ? result : 0);
+		return true;
 	}
 
 	private static Vector3 AimPoint()
