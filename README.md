@@ -44,7 +44,7 @@ Work in progress and experimental. Hand tracking on the other player's character
    - `PlayerName`: the name the other player sees.
    - `HostIP`: the joining player sets this to the host's ZeroTier IP. The host leaves it empty.
    - `Port`: UDP port, default 4620. It must be the same on both PCs.
-5. On the host PC, allow the port through Windows Firewall, limited to the other player's ZeroTier IP. Run this in an admin command prompt:
+5. On both PCs, allow the port through Windows Firewall, limited to the other player's ZeroTier IP. Run this in an admin command prompt:
    ```
    netsh advfirewall firewall add rule name="CoopVXR" dir=in action=allow protocol=UDP localport=4620 remoteip=<other player's ZeroTier IP>
    ```
