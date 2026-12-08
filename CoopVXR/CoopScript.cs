@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v1.2";
+	public const string Version = "v2.0";
 
 	private const int SendEveryMs = 50;
 
@@ -38,8 +38,6 @@ public class CoopScript : Script
 	private bool teleportPending;
 
 	private int lastRemoteWanted;
-
-	private ushort shotSeq;
 
 	private int lastClip = -1;
 
@@ -129,7 +127,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v1.2, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.0, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -384,7 +382,7 @@ public class CoopScript : Script
 		}
 		try
 		{
-			world.Send(gameTime, session, remote, session.IsHost);
+			world.Send(gameTime, session, remote);
 		}
 		catch (Exception ex6)
 		{
@@ -392,11 +390,11 @@ public class CoopScript : Script
 		}
 		try
 		{
-			world.Suppress(gameTime, session.IsHost);
+			world.Density();
 		}
 		catch (Exception ex7)
 		{
-			CoopUtil.Log("world suppress error: " + ex7.GetType().Name + ": " + ex7.Message);
+			CoopUtil.Log("world density error: " + ex7.GetType().Name + ": " + ex7.Message);
 		}
 		try
 		{
@@ -552,7 +550,7 @@ public class CoopScript : Script
 			case MsgType.Shot:
 				if (remote != null)
 				{
-					remote.Shoot(item.Weapon, new Vector3(item.X, item.Y, item.Z), item.Seq);
+					remote.Shoot(item.Weapon, new Vector3(item.X, item.Y, item.Z));
 				}
 				break;
 			case MsgType.Entities:
@@ -568,14 +566,21 @@ public class CoopScript : Script
 				CoopRelay.Deliver(item.Channel, item.Data);
 				CoopUtil.Log("relay: received " + item.Data.Length + " bytes on '" + item.Channel + "'");
 				break;
-			case MsgType.Claim:
-				world.OnClaim(item, session, remote, now);
+			case MsgType.Damage:
+				if (item.Id == 0)
+				{
+					TakeHit(item);
+				}
+				else
+				{
+					world.OnDamage(item);
+				}
 				break;
 			case MsgType.Handover:
-				world.OnHandover(item, session, now);
+				world.OnHandover(item, session);
 				break;
-			case MsgType.Hit:
-				TakeHit(item);
+			case MsgType.Adopted:
+				world.OnAdopted(item);
 				break;
 			}
 		}
@@ -583,21 +588,12 @@ public class CoopScript : Script
 
 	private void TakeHit(Msg m)
 	{
-		Vector3 target = new Vector3(m.X, m.Y, m.Z);
-		if (m.Seq != 0 && remote != null)
-		{
-			if (!remote.MarkShot(m.Seq))
-			{
-				return;
-			}
-			remote.ShowBullet(m.Weapon, target);
-		}
 		int handle = Game.Player.Character.Handle;
 		if (!CoopUtil.Dead(handle))
 		{
 			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, handle);
-			CoopUtil.ApplyHit(handle, m.HitDamage, m.Weapon, knockOver: false);
-			CoopUtil.Log("took a hit from the other player (" + ((m.Seq != 0) ? "shot" : "melee") + ", " + m.HitDamage + ((!m.Head) ? string.Empty : ", head") + "): health " + num + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, handle));
+			CoopUtil.ApplyHit(handle, m.Amount, m.Weapon, m.Head);
+			CoopUtil.Log("hit on the other side: " + m.Amount + ((!m.Head) ? string.Empty : " (head)") + ", health " + num + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, handle));
 		}
 	}
 
@@ -616,31 +612,12 @@ public class CoopScript : Script
 		clipWeapon = num;
 		if (flag)
 		{
-			if (!Barrel(handle, out var at, out var hit))
+			if (!Barrel(handle, out var at))
 			{
 				OutputArgument outputArgument2 = new OutputArgument();
 				at = ((!Function.Call<bool>(Hash.GET_PED_LAST_WEAPON_IMPACT_COORD, handle, outputArgument2)) ? AimPoint() : outputArgument2.GetResult<Vector3>());
-				hit = 0;
 			}
-			shotSeq++;
-			if (shotSeq == 0)
-			{
-				shotSeq = 1;
-			}
-			CoopUtil.LastShotAt = now;
-			bool flag2 = false;
-			try
-			{
-				flag2 = world.LocalShot(now, session, shotSeq, num, at, hit, remote);
-			}
-			catch (Exception ex)
-			{
-				CoopUtil.Log("shot claim error: " + ex.GetType().Name + ": " + ex.Message);
-			}
-			if (!flag2)
-			{
-				session.Send(CoopSession.ShotPacket(shotSeq, num, at.X, at.Y, at.Z));
-			}
+			session.Send(CoopSession.ShotPacket(num, at.X, at.Y, at.Z));
 		}
 		wasShooting = flag;
 		if (now >= nextSend)
@@ -650,10 +627,9 @@ public class CoopScript : Script
 		}
 	}
 
-	private static bool Barrel(int me, out Vector3 at, out int hit)
+	private static bool Barrel(int me, out Vector3 at)
 	{
 		at = Vector3.Zero;
-		hit = 0;
 		int num = Function.Call<int>(Hash.GET_CURRENT_PED_WEAPON_ENTITY_INDEX, me, false);
 		if (num == 0 || !CoopUtil.Exists(num))
 		{
@@ -687,14 +663,7 @@ public class CoopScript : Script
 		OutputArgument outputArgument3 = new OutputArgument();
 		OutputArgument outputArgument4 = new OutputArgument();
 		Function.Call<int>(Hash.GET_SHAPE_TEST_RESULT, num7, outputArgument, outputArgument2, outputArgument3, outputArgument4);
-		if (!outputArgument.GetResult<bool>())
-		{
-			at = vector8;
-			return true;
-		}
-		at = outputArgument2.GetResult<Vector3>();
-		int result = outputArgument4.GetResult<int>();
-		hit = ((result != 0 && CoopUtil.Exists(result)) ? result : 0);
+		at = ((!outputArgument.GetResult<bool>()) ? vector8 : outputArgument2.GetResult<Vector3>());
 		return true;
 	}
 

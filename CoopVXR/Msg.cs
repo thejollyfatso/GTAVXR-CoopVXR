@@ -16,23 +16,15 @@ public class Msg
 
 	public float Z;
 
-	public ushort Seq;
-
 	public short Amount;
+
+	public short Armour;
+
+	public bool Head;
 
 	public int Id;
 
-	public bool Yours;
-
-	public byte Reason;
-
-	public byte Result;
-
-	public HandState Hand;
-
-	public short HitDamage;
-
-	public bool Head;
+	public int NewId;
 
 	public int Cash;
 

@@ -6,19 +6,15 @@ public class PedRec
 
 	public const byte FInVehicle = 2;
 
-	public const byte FShooting = 4;
-
 	public const byte FRagdoll = 16;
-
-	public const byte FNoMigrate = 32;
-
-	public const byte FYourPed = 64;
 
 	public int Id;
 
 	public int Model;
 
 	public int VehId;
+
+	public int Group;
 
 	public float Px;
 
@@ -46,7 +42,7 @@ public class PedRec
 
 	public byte[] Tex = new byte[12];
 
-	public const int Size = 72;
+	public const int Size = 76;
 
 	public void Write(BinaryWriter w)
 	{
@@ -64,6 +60,7 @@ public class PedRec
 		w.Write(VehId);
 		w.Write(Seat);
 		w.Write(Weapon);
+		w.Write(Group);
 		w.Write(Draw);
 		w.Write(Tex);
 	}
@@ -85,8 +82,13 @@ public class PedRec
 		pedRec.VehId = r.ReadInt32();
 		pedRec.Seat = r.ReadSByte();
 		pedRec.Weapon = r.ReadUInt32();
+		pedRec.Group = r.ReadInt32();
 		pedRec.Draw = r.ReadBytes(12);
 		pedRec.Tex = r.ReadBytes(12);
+		if (pedRec.Tex.Length < 12)
+		{
+			throw new EndOfStreamException();
+		}
 		return pedRec;
 	}
 }

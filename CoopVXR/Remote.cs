@@ -53,10 +53,6 @@ public class Remote
 
 	private string appearance = string.Empty;
 
-	private readonly HashSet<ushort> shotsDone = new HashSet<ushort>();
-
-	private readonly List<ushort> shotsOrder = new List<ushort>();
-
 	private int targetL;
 
 	private int targetR;
@@ -493,12 +489,12 @@ public class Remote
 		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
 		if (num < 5000)
 		{
-			if (CoopUtil.MeleeByLocal(ped, now))
+			if (!CoopUtil.HitByVehicle(ped))
 			{
-				Vector3 vector = CoopUtil.Pos(ped);
-				short num2 = (short)Math.Min(5000 - num, 400);
-				session.Send(CoopSession.HitPacket(0, CoopUtil.UnarmedHash, vector.X, vector.Y, vector.Z, num2, head: false));
-				CoopUtil.Log("melee hit the other player (" + num2 + ")");
+				bool flag = CoopUtil.LastHitHead(ped);
+				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
+				session.Send(CoopSession.DamagePacket(0, (short)Math.Min(5000 - num, 32767), flag, weapon));
+				CoopUtil.Log("hit the other player: " + (5000 - num) + ((!flag) ? string.Empty : " (head)"));
 			}
 			CoopUtil.ClearHits(ped);
 			Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
@@ -522,37 +518,12 @@ public class Remote
 		}
 	}
 
-	public void Shoot(uint weapon, Vector3 target, ushort seq)
-	{
-		if ((seq == 0 || MarkShot(seq)) && ped != 0 && CoopUtil.Exists(ped))
-		{
-			ApplyWeapon(weapon);
-			CoopUtil.ShowShot(ped, weapon, target, withDamage: true);
-		}
-	}
-
-	public bool MarkShot(ushort seq)
-	{
-		if (shotsDone.Contains(seq))
-		{
-			return false;
-		}
-		shotsDone.Add(seq);
-		shotsOrder.Add(seq);
-		while (shotsOrder.Count > 256)
-		{
-			shotsDone.Remove(shotsOrder[0]);
-			shotsOrder.RemoveAt(0);
-		}
-		return true;
-	}
-
-	public void ShowBullet(uint weapon, Vector3 target)
+	public void Shoot(uint weapon, Vector3 target)
 	{
 		if (ped != 0 && CoopUtil.Exists(ped))
 		{
 			ApplyWeapon(weapon);
-			CoopUtil.ShowShot(ped, weapon, target, withDamage: false);
+			CoopUtil.ShowShot(ped, weapon, target);
 		}
 	}
 

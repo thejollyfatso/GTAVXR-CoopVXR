@@ -1,18 +1,16 @@
 public enum MsgType : byte
 {
 	Hello = 1,
-	Welcome,
-	Reject,
-	State,
-	Shot,
-	Damage,
-	Bye,
-	Entities,
-	EntityShot,
-	EntityDamage,
-	Money,
-	Relay,
-	Claim,
-	Handover,
-	Hit
+	Welcome = 2,
+	Reject = 3,
+	State = 4,
+	Shot = 5,
+	Bye = 7,
+	Entities = 8,
+	EntityShot = 9,
+	Money = 11,
+	Relay = 12,
+	Damage = 13,
+	Handover = 14,
+	Adopted = 15
 }

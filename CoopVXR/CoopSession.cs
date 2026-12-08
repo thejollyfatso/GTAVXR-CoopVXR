@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 111;
+	public const byte Protocol = 112;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 111)
+				if (m.Amount != 112)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)111 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)112 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)111);
+		binaryWriter.Write((short)112);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -329,24 +329,14 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
-	public static byte[] ShotPacket(ushort seq, uint weapon, float x, float y, float z)
+	public static byte[] ShotPacket(uint weapon, float x, float y, float z)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Shot, out ms);
-		binaryWriter.Write(seq);
 		binaryWriter.Write(weapon);
 		binaryWriter.Write(x);
 		binaryWriter.Write(y);
 		binaryWriter.Write(z);
-		return ms.ToArray();
-	}
-
-	public static byte[] DamagePacket(short amount, uint weapon)
-	{
-		MemoryStream ms;
-		BinaryWriter binaryWriter = Begin(MsgType.Damage, out ms);
-		binaryWriter.Write(amount);
-		binaryWriter.Write(weapon);
 		return ms.ToArray();
 	}
 
@@ -365,10 +355,10 @@ public class CoopSession
 				num5++;
 				num3 -= 62;
 			}
-			while (num + num4 < peds.Count && num3 >= 72)
+			while (num + num4 < peds.Count && num3 >= 76)
 			{
 				num4++;
-				num3 -= 72;
+				num3 -= 76;
 			}
 			MemoryStream ms;
 			BinaryWriter binaryWriter = Begin(MsgType.Entities, out ms);
@@ -393,12 +383,11 @@ public class CoopSession
 		return list;
 	}
 
-	public static byte[] EntityShotPacket(int id, bool yours, uint weapon, float x, float y, float z)
+	public static byte[] EntityShotPacket(int id, uint weapon, float x, float y, float z)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.EntityShot, out ms);
 		binaryWriter.Write(id);
-		binaryWriter.Write(yours);
 		binaryWriter.Write(weapon);
 		binaryWriter.Write(x);
 		binaryWriter.Write(y);
@@ -424,57 +413,34 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
-	public static byte[] EntityDamagePacket(int id, short amount, uint weapon)
+	public static byte[] DamagePacket(int id, short amount, bool head, uint weapon)
 	{
 		MemoryStream ms;
-		BinaryWriter binaryWriter = Begin(MsgType.EntityDamage, out ms);
+		BinaryWriter binaryWriter = Begin(MsgType.Damage, out ms);
 		binaryWriter.Write(id);
 		binaryWriter.Write(amount);
-		binaryWriter.Write(weapon);
-		return ms.ToArray();
-	}
-
-	public static byte[] ClaimPacket(int key, byte reason, ushort seq, uint weapon, float x, float y, float z, short damage, bool head, bool yours)
-	{
-		MemoryStream ms;
-		BinaryWriter binaryWriter = Begin(MsgType.Claim, out ms);
-		binaryWriter.Write(key);
-		binaryWriter.Write(reason);
-		binaryWriter.Write(seq);
-		binaryWriter.Write(weapon);
-		binaryWriter.Write(x);
-		binaryWriter.Write(y);
-		binaryWriter.Write(z);
-		binaryWriter.Write(damage);
 		binaryWriter.Write(head);
-		binaryWriter.Write(yours);
-		return ms.ToArray();
-	}
-
-	public static byte[] HitPacket(ushort seq, uint weapon, float x, float y, float z, short damage, bool head)
-	{
-		MemoryStream ms;
-		BinaryWriter binaryWriter = Begin(MsgType.Hit, out ms);
-		binaryWriter.Write(seq);
 		binaryWriter.Write(weapon);
-		binaryWriter.Write(x);
-		binaryWriter.Write(y);
-		binaryWriter.Write(z);
-		binaryWriter.Write(damage);
-		binaryWriter.Write(head);
 		return ms.ToArray();
 	}
 
-	public static byte[] HandoverPacket(int key, byte result, HandState s)
+	public static byte[] HandoverPacket(int id, PedRec rec, int maxHealth, int armour)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Handover, out ms);
-		binaryWriter.Write(key);
-		binaryWriter.Write(result);
-		if (result != 0)
-		{
-			(s ?? new HandState()).Write(binaryWriter);
-		}
+		binaryWriter.Write(id);
+		binaryWriter.Write((short)Math.Min(maxHealth, 32767));
+		binaryWriter.Write((short)Math.Min(armour, 32767));
+		rec.Write(binaryWriter);
+		return ms.ToArray();
+	}
+
+	public static byte[] AdoptedPacket(int id, int newId)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Adopted, out ms);
+		binaryWriter.Write(id);
+		binaryWriter.Write(newId);
 		return ms.ToArray();
 	}
 
@@ -506,15 +472,10 @@ public class CoopSession
 				msg2.State = PlayerState.Read(binaryReader);
 				break;
 			case MsgType.Shot:
-				msg2.Seq = binaryReader.ReadUInt16();
 				msg2.Weapon = binaryReader.ReadUInt32();
 				msg2.X = binaryReader.ReadSingle();
 				msg2.Y = binaryReader.ReadSingle();
 				msg2.Z = binaryReader.ReadSingle();
-				break;
-			case MsgType.Damage:
-				msg2.Amount = binaryReader.ReadInt16();
-				msg2.Weapon = binaryReader.ReadUInt32();
 				break;
 			case MsgType.Entities:
 			{
@@ -534,16 +495,10 @@ public class CoopSession
 			}
 			case MsgType.EntityShot:
 				msg2.Id = binaryReader.ReadInt32();
-				msg2.Yours = binaryReader.ReadBoolean();
 				msg2.Weapon = binaryReader.ReadUInt32();
 				msg2.X = binaryReader.ReadSingle();
 				msg2.Y = binaryReader.ReadSingle();
 				msg2.Z = binaryReader.ReadSingle();
-				break;
-			case MsgType.EntityDamage:
-				msg2.Id = binaryReader.ReadInt32();
-				msg2.Amount = binaryReader.ReadInt16();
-				msg2.Weapon = binaryReader.ReadUInt32();
 				break;
 			case MsgType.Money:
 				msg2.Cash = binaryReader.ReadInt32();
@@ -559,34 +514,21 @@ public class CoopSession
 				}
 				break;
 			}
-			case MsgType.Claim:
+			case MsgType.Damage:
 				msg2.Id = binaryReader.ReadInt32();
-				msg2.Reason = binaryReader.ReadByte();
-				msg2.Seq = binaryReader.ReadUInt16();
-				msg2.Weapon = binaryReader.ReadUInt32();
-				msg2.X = binaryReader.ReadSingle();
-				msg2.Y = binaryReader.ReadSingle();
-				msg2.Z = binaryReader.ReadSingle();
-				msg2.HitDamage = binaryReader.ReadInt16();
+				msg2.Amount = binaryReader.ReadInt16();
 				msg2.Head = binaryReader.ReadBoolean();
-				msg2.Yours = binaryReader.ReadBoolean();
-				break;
-			case MsgType.Hit:
-				msg2.Seq = binaryReader.ReadUInt16();
 				msg2.Weapon = binaryReader.ReadUInt32();
-				msg2.X = binaryReader.ReadSingle();
-				msg2.Y = binaryReader.ReadSingle();
-				msg2.Z = binaryReader.ReadSingle();
-				msg2.HitDamage = binaryReader.ReadInt16();
-				msg2.Head = binaryReader.ReadBoolean();
 				break;
 			case MsgType.Handover:
 				msg2.Id = binaryReader.ReadInt32();
-				msg2.Result = binaryReader.ReadByte();
-				if (msg2.Result != 0)
-				{
-					msg2.Hand = HandState.Read(binaryReader);
-				}
+				msg2.Amount = binaryReader.ReadInt16();
+				msg2.Armour = binaryReader.ReadInt16();
+				msg2.Peds = new List<PedRec> { PedRec.Read(binaryReader) };
+				break;
+			case MsgType.Adopted:
+				msg2.Id = binaryReader.ReadInt32();
+				msg2.NewId = binaryReader.ReadInt32();
 				break;
 			default:
 				return null;
