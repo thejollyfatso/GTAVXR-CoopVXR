@@ -491,10 +491,10 @@ public class Remote
 		{
 			if (!CoopUtil.HitByVehicle(ped))
 			{
-				bool flag = CoopUtil.LastHitHead(ped);
+				int num2 = CoopUtil.LastHitBone(ped);
 				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
-				session.Send(CoopSession.DamagePacket(0, (short)Math.Min(5000 - num, 32767), flag, weapon));
-				CoopUtil.Log("hit the other player: " + (5000 - num) + ((!flag) ? string.Empty : " (head)"));
+				session.Send(CoopSession.DamagePacket(0, (short)Math.Min(5000 - num, 32767), num2, weapon, 0f, 0f, 0f));
+				CoopUtil.Log("hit the other player: " + (5000 - num) + ((num2 != 31086) ? string.Empty : " (head)"));
 			}
 			CoopUtil.ClearHits(ped);
 			Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);

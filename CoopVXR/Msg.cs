@@ -20,7 +20,7 @@ public class Msg
 
 	public short Armour;
 
-	public bool Head;
+	public int Bone;
 
 	public int Id;
 

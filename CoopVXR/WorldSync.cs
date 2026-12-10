@@ -303,13 +303,16 @@ public class WorldSync
 			if (num < 5000 || flag)
 			{
 				bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, Handle) && !CoopUtil.HitByVehicle(Handle);
-				bool flag3 = CoopUtil.LastHitHead(Handle);
-				uint num2 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
-				int num3 = ((!flag) ? (5000 - num) : ((int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, num2, 0))));
-				if (flag2 && num3 > 0)
+				int handle = Game.Player.Character.Handle;
+				Vector3 vector = ((!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true)) ? Vector3.Zero : (CoopUtil.Pos(Handle) - CoopUtil.Pos(handle)));
+				int num2 = CoopUtil.LastHitBone(Handle);
+				bool flag3 = num2 == 31086;
+				uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
+				int num4 = ((!flag) ? (5000 - num) : ((int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, num3, 0))));
+				if (flag2 && num4 > 0)
 				{
-					session.Send(CoopSession.DamagePacket(id, (short)Math.Min(num3, 32767), flag3, num2));
-					CoopUtil.Log("hit their ped " + id + ": " + num3 + ((!flag3) ? string.Empty : " (head)"));
+					session.Send(CoopSession.DamagePacket(id, (short)Math.Min(num4, 32767), num2, num3, vector.X, vector.Y, vector.Z));
+					CoopUtil.Log("hit their ped " + id + ": " + num4 + ((!flag3) ? string.Empty : " (head)"));
 				}
 				CoopUtil.ClearHits(Handle);
 				if (flag)
@@ -786,8 +789,13 @@ public class WorldSync
 		if (CoopUtil.Exists(id) && !CoopUtil.Puppets.Contains(id) && !CoopUtil.Dead(id))
 		{
 			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, id);
-			CoopUtil.ApplyHit(id, m.Amount, m.Weapon, m.Head);
-			CoopUtil.Log("ped " + id + " hit on the other side: " + m.Amount + ((!m.Head) ? string.Empty : " (head)") + ", health " + num + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, id));
+			bool flag = m.Bone == 31086;
+			CoopUtil.ApplyHit(id, m.Amount, m.Weapon, flag);
+			if (!CoopUtil.Dead(id) && !Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, id, true))
+			{
+				CoopUtil.Knock(id, m.Bone, new Vector3(m.X, m.Y, m.Z));
+			}
+			CoopUtil.Log("ped " + id + " hit on the other side: " + m.Amount + ((!flag) ? string.Empty : " (head)") + ", health " + num + " -> " + Function.Call<int>(Hash.GET_ENTITY_HEALTH, id));
 		}
 	}
 

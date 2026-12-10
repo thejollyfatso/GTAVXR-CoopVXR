@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 112;
+	public const byte Protocol = 113;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 112)
+				if (m.Amount != 113)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)112 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)113 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)112);
+		binaryWriter.Write((short)113);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -413,14 +413,17 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
-	public static byte[] DamagePacket(int id, short amount, bool head, uint weapon)
+	public static byte[] DamagePacket(int id, short amount, int bone, uint weapon, float dx, float dy, float dz)
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Damage, out ms);
 		binaryWriter.Write(id);
 		binaryWriter.Write(amount);
-		binaryWriter.Write(head);
+		binaryWriter.Write(bone);
 		binaryWriter.Write(weapon);
+		binaryWriter.Write(dx);
+		binaryWriter.Write(dy);
+		binaryWriter.Write(dz);
 		return ms.ToArray();
 	}
 
@@ -517,8 +520,11 @@ public class CoopSession
 			case MsgType.Damage:
 				msg2.Id = binaryReader.ReadInt32();
 				msg2.Amount = binaryReader.ReadInt16();
-				msg2.Head = binaryReader.ReadBoolean();
+				msg2.Bone = binaryReader.ReadInt32();
 				msg2.Weapon = binaryReader.ReadUInt32();
+				msg2.X = binaryReader.ReadSingle();
+				msg2.Y = binaryReader.ReadSingle();
+				msg2.Z = binaryReader.ReadSingle();
 				break;
 			case MsgType.Handover:
 				msg2.Id = binaryReader.ReadInt32();

@@ -15,7 +15,13 @@ public static class CoopUtil
 
 	public static int RemoteDrivenVeh;
 
-	private const int HeadBone = 31086;
+	public const int HeadBone = 31086;
+
+	private const int KnockMinMs = 1000;
+
+	private const int KnockMaxMs = 2000;
+
+	private const float KnockSpeed = 3f;
 
 	private static string lastLine;
 
@@ -166,12 +172,24 @@ public static class CoopUtil
 		}
 	}
 
-	public static bool LastHitHead(int ped)
+	public static int LastHitBone(int ped)
 	{
 		OutputArgument outputArgument = new OutputArgument();
-		bool result = Function.Call<bool>(Hash.GET_PED_LAST_DAMAGE_BONE, ped, outputArgument) && outputArgument.GetResult<int>() == 31086;
+		int result = (Function.Call<bool>(Hash.GET_PED_LAST_DAMAGE_BONE, ped, outputArgument) ? outputArgument.GetResult<int>() : 0);
 		Function.Call(Hash.CLEAR_PED_LAST_DAMAGE_BONE, ped);
 		return result;
+	}
+
+	public static void Knock(int ped, int bone, Vector3 dir)
+	{
+		Function.Call(Hash.SET_PED_TO_RAGDOLL, ped, 1000, 2000, 0, false, false, false);
+		if (!(dir.Length() < 0.01f))
+		{
+			dir.Normalize();
+			Vector3 vector = Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, bone, 0f, 0f, 0f);
+			Vector3 vector2 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS, ped, vector.X, vector.Y, vector.Z);
+			Function.Call(Hash.APPLY_FORCE_TO_ENTITY, ped, 1, dir.X * 3f, dir.Y * 3f, dir.Z * 3f, vector2.X, vector2.Y, vector2.Z, 0, false, true, true, false, true);
+		}
 	}
 
 	public static void Log(string s)
