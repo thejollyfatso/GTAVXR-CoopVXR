@@ -137,6 +137,8 @@ public class WorldSync
 
 		private bool moving;
 
+		private int diedAt;
+
 		private uint weapon;
 
 		private string look = string.Empty;
@@ -181,6 +183,7 @@ public class WorldSync
 				}
 				model = rec.Model;
 				deadShown = false;
+				diedAt = 0;
 				weapon = 0u;
 				look = string.Empty;
 				MakeClone(Handle, rec.Group);
@@ -194,7 +197,19 @@ public class WorldSync
 				}
 				return;
 			}
-			TakeHits(id, session);
+			if (diedAt == 0)
+			{
+				TakeHits(id, session, now);
+			}
+			if (diedAt != 0)
+			{
+				if (now - diedAt >= 1000)
+				{
+					CoopUtil.Log("their ped " + id + " died here but lives on their side: replaced");
+					Delete();
+				}
+				return;
+			}
 			string text = string.Empty;
 			for (int i = 0; i < 12; i++)
 			{
@@ -281,26 +296,31 @@ public class WorldSync
 			}
 		}
 
-		private void TakeHits(int id, CoopSession session)
+		private void TakeHits(int id, CoopSession session, int now)
 		{
+			bool flag = CoopUtil.Dead(Handle);
 			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle);
-			if (num < 5000 || CoopUtil.Dead(Handle))
+			if (num < 5000 || flag)
 			{
-				bool flag = CoopUtil.HitByVehicle(Handle);
-				bool flag2 = CoopUtil.LastHitHead(Handle);
-				int num2 = ((!CoopUtil.Dead(Handle)) ? (5000 - num) : 5000);
-				if (!flag && num2 > 0)
+				bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, Handle) && !CoopUtil.HitByVehicle(Handle);
+				bool flag3 = CoopUtil.LastHitHead(Handle);
+				uint num2 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
+				int num3 = ((!flag) ? (5000 - num) : ((int)Math.Round(Function.Call<float>(Hash.GET_WEAPON_DAMAGE, num2, 0))));
+				if (flag2 && num3 > 0)
 				{
-					uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
-					session.Send(CoopSession.DamagePacket(id, (short)Math.Min(num2, 32767), flag2, num3));
-					CoopUtil.Log("hit their ped " + id + ": " + num2 + ((!flag2) ? string.Empty : " (head)"));
+					session.Send(CoopSession.DamagePacket(id, (short)Math.Min(num3, 32767), flag3, num2));
+					CoopUtil.Log("hit their ped " + id + ": " + num3 + ((!flag3) ? string.Empty : " (head)"));
 				}
 				CoopUtil.ClearHits(Handle);
-				if (CoopUtil.Dead(Handle))
+				if (flag)
 				{
-					Function.Call(Hash.RESURRECT_PED, Handle);
+					diedAt = now;
+					CoopUtil.Log("their ped " + id + " died here: waiting for their side");
 				}
-				Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
+				else
+				{
+					Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
+				}
 			}
 		}
 
@@ -331,7 +351,7 @@ public class WorldSync
 
 	private const int CloneHealth = 5000;
 
-	private const int HeadBone = 31086;
+	private const int DeathWaitMs = 1000;
 
 	private const float SharedDensity = 0.5f;
 
