@@ -141,7 +141,13 @@ public class WorldSync
 
 		private uint weapon;
 
-		private string look = string.Empty;
+		private PedRec shown;
+
+		private readonly byte[] draw = new byte[12];
+
+		private readonly byte[] tex = new byte[12];
+
+		private bool lookSet;
 
 		public void Adopt(int handle, PedRec rec, int now)
 		{
@@ -149,6 +155,9 @@ public class WorldSync
 			Rec = rec;
 			Seen = now;
 			model = rec.Model;
+			shown = null;
+			lookSet = false;
+			weapon = 0u;
 		}
 
 		public void Update(int id, WorldSync world, Remote remote, CoopSession session, int now)
@@ -185,7 +194,8 @@ public class WorldSync
 				deadShown = false;
 				diedAt = 0;
 				weapon = 0u;
-				look = string.Empty;
+				shown = null;
+				lookSet = false;
 				MakeClone(Handle, rec.Group);
 			}
 			if (flag)
@@ -210,28 +220,28 @@ public class WorldSync
 				}
 				return;
 			}
-			string text = string.Empty;
-			for (int i = 0; i < 12; i++)
+			if (rec != shown)
 			{
-				string text2 = text;
-				text = text2 + rec.Draw[i] + "." + rec.Tex[i] + ",";
-			}
-			if (text != look)
-			{
-				look = text;
-				for (int j = 0; j < 12; j++)
+				shown = rec;
+				for (int i = 0; i < 12; i++)
 				{
-					Function.Call(Hash.SET_PED_COMPONENT_VARIATION, Handle, j, (int)rec.Draw[j], (int)rec.Tex[j], 0);
+					if (!lookSet || draw[i] != rec.Draw[i] || tex[i] != rec.Tex[i])
+					{
+						draw[i] = rec.Draw[i];
+						tex[i] = rec.Tex[i];
+						Function.Call(Hash.SET_PED_COMPONENT_VARIATION, Handle, i, (int)rec.Draw[i], (int)rec.Tex[i], 0);
+					}
 				}
-			}
-			if (rec.Weapon != weapon)
-			{
-				weapon = rec.Weapon;
-				if (weapon != Unarmed)
+				lookSet = true;
+				if (rec.Weapon != weapon)
 				{
-					Function.Call(Hash.REQUEST_WEAPON_ASSET, weapon, 31, 0);
-					Function.Call(Hash.GIVE_WEAPON_TO_PED, Handle, weapon, 9999, false, true);
-					Function.Call(Hash.SET_CURRENT_PED_WEAPON, Handle, weapon, true);
+					weapon = rec.Weapon;
+					if (weapon != Unarmed)
+					{
+						Function.Call(Hash.REQUEST_WEAPON_ASSET, weapon, 31, 0);
+						Function.Call(Hash.GIVE_WEAPON_TO_PED, Handle, weapon, 9999, false, true);
+						Function.Call(Hash.SET_CURRENT_PED_WEAPON, Handle, weapon, true);
+					}
 				}
 			}
 			if (flag2)
@@ -868,6 +878,7 @@ public class WorldSync
 		Function.Call(Hash.SET_PED_ARMOUR, h, armour);
 		Function.Call(Hash.CLEAR_PED_TASKS, h);
 		Function.Call(Hash.TASK_WANDER_STANDARD, h, 10f, 10);
+		CoopUtil.Release(h);
 	}
 
 	public void Clear()
