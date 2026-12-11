@@ -37,6 +37,8 @@ public class Remote
 
 	private int vehModel;
 
+	private bool entryGuided;
+
 	private bool deadShown;
 
 	private bool jumpWas;
@@ -75,16 +77,17 @@ public class Remote
 
 	public int PedHandle => ped;
 
-	public int VehicleHandle => veh;
-
 	public int VehicleId { get; private set; }
 
-	public bool InOwnVehicle
+	public int SeatedVehicle
 	{
 		get
 		{
-			PlayerState latest = Latest;
-			return latest != null && veh != 0 && latest.Has(16) && !latest.Has(32) && latest.VehId == VehicleId;
+			if (ped == 0 || !CoopUtil.Exists(ped) || !Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, ped, false))
+			{
+				return 0;
+			}
+			return Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, ped, false);
 		}
 	}
 
@@ -264,11 +267,19 @@ public class Remote
 		CheckHits(session, now);
 		try
 		{
-			UpdateHands(now, pos);
+			GuideEntry();
 		}
 		catch (Exception ex)
 		{
-			CoopUtil.Log("puppet hands error: " + ex.GetType().Name + ": " + ex.Message);
+			CoopUtil.Log("entry guide error: " + ex.GetType().Name + ": " + ex.Message);
+		}
+		try
+		{
+			UpdateHands(now, pos);
+		}
+		catch (Exception ex2)
+		{
+			CoopUtil.Log("puppet hands error: " + ex2.GetType().Name + ": " + ex2.Message);
 		}
 		bool flag = !latest.Has(16) && ShownAt(now - 100).Freefall;
 		if (!flag)
@@ -303,6 +314,26 @@ public class Remote
 		else
 		{
 			MoveOnFoot(latest, pos, vel, heading, now);
+		}
+	}
+
+	private void GuideEntry()
+	{
+		int handle = Game.Player.Character.Handle;
+		int num = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_TRYING_TO_ENTER, handle);
+		if (num == 0 || Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num, -1, false) != ped)
+		{
+			entryGuided = false;
+		}
+		else if (!entryGuided && Function.Call<int>(Hash.GET_SEAT_PED_IS_TRYING_TO_ENTER, handle) == -1)
+		{
+			int num2 = CoopUtil.FreeSeat(num, orDriver: false);
+			if (num2 != -2)
+			{
+				entryGuided = true;
+				Function.Call(Hash.TASK_ENTER_VEHICLE, handle, num, 10000, num2, 1f, 1, 0);
+				CoopUtil.Log("getting in with the other player: seat " + num2);
+			}
 		}
 	}
 

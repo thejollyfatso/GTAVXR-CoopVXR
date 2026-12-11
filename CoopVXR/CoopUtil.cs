@@ -43,6 +43,8 @@ public static class CoopUtil
 		Joaat("player_two")
 	};
 
+	private static readonly string[] SeatBones = new string[9] { "seat_pside_f", "seat_dside_r", "seat_pside_r", "seat_dside_r1", "seat_pside_r1", "seat_dside_r2", "seat_pside_r2", "seat_dside_r3", "seat_pside_r3" };
+
 	private static int peerGroup;
 
 	private static readonly int RunOver = Joaat("WEAPON_RUN_OVER_BY_CAR");
@@ -294,6 +296,44 @@ public static class CoopUtil
 	public static string Fmt(Vector3 v)
 	{
 		return "(" + v.X.ToString("0") + ", " + v.Y.ToString("0") + ", " + v.Z.ToString("0") + ")";
+	}
+
+	public static int FreeSeat(int veh, bool orDriver)
+	{
+		int num = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, veh);
+		Vector3 position = Pos(Game.Player.Character.Handle);
+		int num2 = -2;
+		float num3 = float.MaxValue;
+		for (int i = 0; i < num; i++)
+		{
+			if (Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, i, false))
+			{
+				float num4 = SeatPos(veh, i).DistanceTo(position);
+				if (num4 < num3)
+				{
+					num3 = num4;
+					num2 = i;
+				}
+			}
+		}
+		if (num2 == -2 && orDriver && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, -1, false))
+		{
+			num2 = -1;
+		}
+		return num2;
+	}
+
+	private static Vector3 SeatPos(int veh, int seat)
+	{
+		if (seat >= 0 && seat < SeatBones.Length)
+		{
+			int num = Function.Call<int>(Hash.GET_ENTITY_BONE_INDEX_BY_NAME, veh, SeatBones[seat]);
+			if (num != -1)
+			{
+				return Function.Call<Vector3>(Hash.GET_WORLD_POSITION_OF_ENTITY_BONE, veh, num);
+			}
+		}
+		return Pos(veh);
 	}
 
 	public static int SeatOf(int veh, int ped)

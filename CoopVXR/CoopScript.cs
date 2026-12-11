@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.0.3";
+	public const string Version = "v2.1";
 
 	private const int SendEveryMs = 50;
 
@@ -127,7 +127,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.0.3, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -475,22 +475,15 @@ public class CoopScript : Script
 		{
 			Script.Wait(0);
 		}
-		int vehicleHandle = remote.VehicleHandle;
+		int seatedVehicle = remote.SeatedVehicle;
 		bool flag = false;
-		if (remote.InOwnVehicle && CoopUtil.Exists(vehicleHandle))
+		if (seatedVehicle != 0)
 		{
-			int num2 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, vehicleHandle);
-			for (int i = 0; i < num2; i++)
+			int num2 = CoopUtil.FreeSeat(seatedVehicle, orDriver: true);
+			if (num2 != -2)
 			{
-				if (flag)
-				{
-					break;
-				}
-				if (Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehicleHandle, i, false))
-				{
-					Function.Call(Hash.SET_PED_INTO_VEHICLE, handle, vehicleHandle, i);
-					flag = true;
-				}
+				Function.Call(Hash.SET_PED_INTO_VEHICLE, handle, seatedVehicle, num2);
+				flag = true;
 			}
 		}
 		if (!flag)

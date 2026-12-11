@@ -392,6 +392,10 @@ public class WorldSync
 
 	private bool shared;
 
+	private const int MaxUsed = 8;
+
+	private readonly List<int> used = new List<int>();
+
 	public const byte FYourVehicle = 8;
 
 	private float Radius => CoopSettings.Num("WorldRadius", 150f);
@@ -430,34 +434,34 @@ public class WorldSync
 		}
 		int num2 = (Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false) ? Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, handle, false) : 0);
 		int max = (int)CoopSettings.Num("MaxPeds", 40f);
-		int max2 = (int)CoopSettings.Num("MaxVehicles", 30f);
+		int num3 = (int)CoopSettings.Num("MaxVehicles", 30f);
 		List<int> list2 = new List<int>();
 		List<int> list3 = new List<int>();
 		List<int> list4 = new List<int>();
 		list4.Add(handle);
 		list4.Add(remote.PedHandle);
 		List<int> list5 = list4;
-		float num3 = Radius * Radius;
+		float num4 = Radius * Radius;
 		for (int i = 0; i < list5.Count && i < 16; i++)
 		{
-			int num4 = list5[i];
-			if (!CoopUtil.Exists(num4))
+			int num5 = list5[i];
+			if (!CoopUtil.Exists(num5))
 			{
 				continue;
 			}
-			foreach (int item in CoopUtil.NearbyVehicles(num4))
+			foreach (int item in CoopUtil.NearbyVehicles(num5))
 			{
 				if (!list2.Contains(item))
 				{
 					list2.Add(item);
 				}
 			}
-			foreach (int item2 in CoopUtil.NearbyPeds(num4))
+			foreach (int item2 in CoopUtil.NearbyPeds(num5))
 			{
 				if (!list3.Contains(item2))
 				{
 					list3.Add(item2);
-					if (list5.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num3)
+					if (list5.Count < 16 && CoopUtil.Pos(item2).DistanceToSquared(vector) <= num4)
 					{
 						list5.Add(item2);
 					}
@@ -471,47 +475,75 @@ public class WorldSync
 				list3.Add(item3);
 			}
 		}
-		List<VehRec> list6 = new List<VehRec>();
-		HashSet<int> hashSet = new HashSet<int>();
-		foreach (int item4 in Nearest(list2, vector, max2))
+		if (num2 != 0)
 		{
-			if (item4 == num2 || CoopUtil.Puppets.Contains(item4))
+			Used(num2);
+		}
+		int seatedVehicle = remote.SeatedVehicle;
+		if (seatedVehicle != 0)
+		{
+			Used(seatedVehicle);
+		}
+		List<int> list6 = new List<int>();
+		foreach (int item4 in used)
+		{
+			if (CoopUtil.Exists(item4) && CoopUtil.Pos(item4).DistanceToSquared(vector) <= num4)
+			{
+				list6.Add(item4);
+			}
+		}
+		foreach (int item5 in Nearest(list2, vector, num3))
+		{
+			if (!list6.Contains(item5))
+			{
+				list6.Add(item5);
+			}
+		}
+		List<VehRec> list7 = new List<VehRec>();
+		HashSet<int> hashSet = new HashSet<int>();
+		foreach (int item6 in list6)
+		{
+			if (list7.Count >= num3)
+			{
+				break;
+			}
+			if (item6 == num2 || CoopUtil.Puppets.Contains(item6))
 			{
 				continue;
 			}
-			int num5 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, -1, false);
-			if (num5 != 0 && CoopUtil.Puppets.Contains(num5))
+			int num6 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item6, -1, false);
+			if (num6 != 0 && CoopUtil.Puppets.Contains(num6))
 			{
 				continue;
 			}
-			list6.Add(VehRecord(item4));
-			hashSet.Add(item4);
-			int num6 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item4);
-			for (int j = -1; j < num6; j++)
+			list7.Add(VehRecord(item6));
+			hashSet.Add(item6);
+			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item6);
+			for (int j = -1; j < num7; j++)
 			{
-				int num7 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item4, j, false);
-				if (num7 != 0 && !list3.Contains(num7))
+				int num8 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item6, j, false);
+				if (num8 != 0 && !list3.Contains(num8))
 				{
-					list3.Add(num7);
+					list3.Add(num8);
 				}
 			}
 		}
-		List<PedRec> list7 = new List<PedRec>();
-		foreach (int item5 in Nearest(list3, vector, max))
+		List<PedRec> list8 = new List<PedRec>();
+		foreach (int item7 in Nearest(list3, vector, max))
 		{
-			if (item5 != handle && !CoopUtil.Puppets.Contains(item5) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item5))
+			if (item7 != handle && !CoopUtil.Puppets.Contains(item7) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item7))
 			{
-				PedRec pedRec = PedRecord(item5, num2, hashSet);
+				PedRec pedRec = PedRecord(item7, num2, hashSet);
 				if (pedRec != null)
 				{
-					list7.Add(pedRec);
-					sentPeds.Add(item5);
+					list8.Add(pedRec);
+					sentPeds.Add(item7);
 				}
 			}
 		}
-		foreach (byte[] item6 in CoopSession.EntityPackets(list7, list6))
+		foreach (byte[] item8 in CoopSession.EntityPackets(list8, list7))
 		{
-			session.Send(item6);
+			session.Send(item8);
 		}
 		if (now >= nextPush)
 		{
@@ -557,6 +589,19 @@ public class WorldSync
 		}
 		int num = Function.Call<int>(Hash.GET_PED_TYPE, h);
 		return num != 6 && num != 27 && num != 29;
+	}
+
+	private void Used(int veh)
+	{
+		if (!CoopUtil.Puppets.Contains(veh))
+		{
+			used.Remove(veh);
+			used.Add(veh);
+			if (used.Count > 8)
+			{
+				used.RemoveAt(0);
+			}
+		}
 	}
 
 	private List<int> Nearest(List<int> all, Vector3 to, int max)
@@ -906,6 +951,7 @@ public class WorldSync
 		vehs.Clear();
 		peds.Clear();
 		pushing.Clear();
+		used.Clear();
 		sentPeds.Clear();
 		shared = false;
 	}
