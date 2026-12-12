@@ -12,5 +12,7 @@ public enum MsgType : byte
 	Relay = 12,
 	Damage = 13,
 	Handover = 14,
-	Adopted = 15
+	Adopted = 15,
+	Resync = 16,
+	Clock = 17
 }

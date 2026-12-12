@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 113;
+	public const byte Protocol = 114;
 
 	private const ushort Magic = 22083;
 
@@ -187,9 +187,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 113)
+				if (m.Amount != 114)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)113 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)114 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +300,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)113);
+		binaryWriter.Write((short)114);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -355,10 +355,10 @@ public class CoopSession
 				num5++;
 				num3 -= 62;
 			}
-			while (num + num4 < peds.Count && num3 >= 76)
+			while (num + num4 < peds.Count && num3 >= 82)
 			{
 				num4++;
-				num3 -= 76;
+				num3 -= 82;
 			}
 			MemoryStream ms;
 			BinaryWriter binaryWriter = Begin(MsgType.Entities, out ms);
@@ -444,6 +444,25 @@ public class CoopSession
 		BinaryWriter binaryWriter = Begin(MsgType.Adopted, out ms);
 		binaryWriter.Write(id);
 		binaryWriter.Write(newId);
+		return ms.ToArray();
+	}
+
+	public static byte[] ResyncPacket()
+	{
+		Begin(MsgType.Resync, out var ms);
+		return ms.ToArray();
+	}
+
+	public static byte[] ClockPacket(int hour, int minute, int second, uint weather1, uint weather2, float mix)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Clock, out ms);
+		binaryWriter.Write((byte)hour);
+		binaryWriter.Write((byte)minute);
+		binaryWriter.Write((byte)second);
+		binaryWriter.Write(weather1);
+		binaryWriter.Write(weather2);
+		binaryWriter.Write(mix);
 		return ms.ToArray();
 	}
 
@@ -536,9 +555,18 @@ public class CoopSession
 				msg2.Id = binaryReader.ReadInt32();
 				msg2.NewId = binaryReader.ReadInt32();
 				break;
+			case MsgType.Clock:
+				msg2.Hour = binaryReader.ReadByte();
+				msg2.Minute = binaryReader.ReadByte();
+				msg2.Second = binaryReader.ReadByte();
+				msg2.Weather1 = binaryReader.ReadUInt32();
+				msg2.Weather2 = binaryReader.ReadUInt32();
+				msg2.WeatherMix = binaryReader.ReadSingle();
+				break;
 			default:
 				return null;
 			case MsgType.Bye:
+			case MsgType.Resync:
 				break;
 			}
 			return msg2;

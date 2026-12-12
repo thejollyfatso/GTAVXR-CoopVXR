@@ -75,6 +75,8 @@ public class Remote
 
 	private PlayerState appearanceFrom;
 
+	private const float SkyShot = 60f;
+
 	public int PedHandle => ped;
 
 	public int VehicleId { get; private set; }
@@ -521,10 +523,11 @@ public class Remote
 		int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, ped);
 		if (num < 5000)
 		{
-			if (!CoopUtil.HitByVehicle(ped))
+			int handle = Game.Player.Character.Handle;
+			if (Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, ped, handle, true) && !CoopUtil.HitByVehicle(ped))
 			{
 				int num2 = CoopUtil.LastHitBone(ped);
-				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, Game.Player.Character.Handle);
+				uint weapon = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
 				session.Send(CoopSession.DamagePacket(0, (short)Math.Min(5000 - num, 32767), num2, weapon, 0f, 0f, 0f));
 				CoopUtil.Log("hit the other player: " + (5000 - num) + ((num2 != 31086) ? string.Empty : " (head)"));
 			}
@@ -555,7 +558,29 @@ public class Remote
 		if (ped != 0 && CoopUtil.Exists(ped))
 		{
 			ApplyWeapon(weapon);
+			Vector3 vector = CoopUtil.Pos(ped) + new Vector3(0f, 0f, 60f);
+			Function.Call(Hash.SET_PED_SHOOTS_AT_COORD, ped, vector.X, vector.Y, vector.Z, true);
 			CoopUtil.ShowShot(ped, weapon, target);
+		}
+	}
+
+	public void Resync()
+	{
+		appearanceFrom = null;
+		appearance = string.Empty;
+		weaponGiven = 0u;
+		dentAt = 0;
+		if (veh != 0 && CoopUtil.Exists(veh))
+		{
+			if (Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, Game.Player.Character.Handle, veh, false))
+			{
+				CoopUtil.Repair(veh);
+				return;
+			}
+			int num = veh;
+			ReleaseVehicle();
+			CoopUtil.ForgetCopy(num);
+			CoopUtil.DeleteEntity(num);
 		}
 	}
 

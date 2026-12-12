@@ -16,6 +16,28 @@ public class PedRec
 
 	public int Group;
 
+	public const byte CombatNone = 0;
+
+	public const byte CombatGuns = 1;
+
+	public const byte CombatFists = 2;
+
+	public const byte TargetNone = 0;
+
+	public const byte TargetSenderPlayer = 1;
+
+	public const byte TargetReceiverPlayer = 2;
+
+	public const byte TargetReceiverPed = 3;
+
+	public const byte TargetSenderPed = 4;
+
+	public byte Combat;
+
+	public byte TargetKind;
+
+	public int Target;
+
 	public float Px;
 
 	public float Py;
@@ -42,7 +64,7 @@ public class PedRec
 
 	public byte[] Tex = new byte[12];
 
-	public const int Size = 76;
+	public const int Size = 82;
 
 	public void Write(BinaryWriter w)
 	{
@@ -61,6 +83,9 @@ public class PedRec
 		w.Write(Seat);
 		w.Write(Weapon);
 		w.Write(Group);
+		w.Write(Combat);
+		w.Write(TargetKind);
+		w.Write(Target);
 		w.Write(Draw);
 		w.Write(Tex);
 	}
@@ -83,6 +108,9 @@ public class PedRec
 		pedRec.Seat = r.ReadSByte();
 		pedRec.Weapon = r.ReadUInt32();
 		pedRec.Group = r.ReadInt32();
+		pedRec.Combat = r.ReadByte();
+		pedRec.TargetKind = r.ReadByte();
+		pedRec.Target = r.ReadInt32();
 		pedRec.Draw = r.ReadBytes(12);
 		pedRec.Tex = r.ReadBytes(12);
 		if (pedRec.Tex.Length < 12)

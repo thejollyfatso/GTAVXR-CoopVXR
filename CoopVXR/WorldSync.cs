@@ -127,6 +127,20 @@ public class WorldSync
 			}
 		}
 
+		public void Rebuild()
+		{
+			if (Handle != 0 && CoopUtil.Exists(Handle) && InUse(Handle))
+			{
+				CoopUtil.Repair(Handle);
+			}
+			Delete();
+		}
+
+		private static bool InUse(int h)
+		{
+			return h == CoopUtil.RemoteDrivenVeh || Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, Game.Player.Character.Handle, h, false);
+		}
+
 		public void Delete()
 		{
 			if (Handle != 0)
@@ -159,6 +173,12 @@ public class WorldSync
 
 		private bool moving;
 
+		private int fightMode;
+
+		private int fightTarget;
+
+		private int fightAt;
+
 		private int diedAt;
 
 		private int fadeAt;
@@ -178,6 +198,8 @@ public class WorldSync
 		private readonly byte[] tex = new byte[12];
 
 		private bool lookSet;
+
+		private static readonly int FullAuto = CoopUtil.Joaat("FIRING_PATTERN_FULL_AUTO");
 
 		public void Adopt(int handle, PedRec rec, int now)
 		{
@@ -327,8 +349,8 @@ public class WorldSync
 			{
 				Function.Call(Hash.TASK_LEAVE_ANY_VEHICLE, Handle, 0, 16);
 			}
-			Vector3 vector3 = vector2 - CoopUtil.Pos(Handle);
-			if (vector3.Length() > 6f)
+			Vector3 err = vector2 - CoopUtil.Pos(Handle);
+			if (err.Length() > 6f)
 			{
 				Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, Handle, vector2.X, vector2.Y, vector2.Z, false, false, false);
 				Function.Call(Hash.SET_ENTITY_HEADING, Handle, rec.Heading);
@@ -341,30 +363,34 @@ public class WorldSync
 			if (Function.Call<bool>(Hash.IS_PED_RAGDOLL, Handle))
 			{
 				moving = false;
+				fightMode = 0;
 				return;
 			}
 			float num3 = new Vector2(vector.X, vector.Y).Length();
-			bool flag5 = num3 > 0.3f;
-			if (flag5 && (now >= taskAt || !moving))
+			if (!FightHere(rec, world.TargetHere(rec, remote), vector2, vector, num3, err, now))
 			{
-				Vector3 vector4 = vector2 + new Vector3(vector.X, vector.Y, 0f);
-				float num4 = ((num3 < 2.5f) ? 1f : ((!(num3 < 5.5f)) ? 3f : 2f));
-				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector4.X, vector4.Y, vector4.Z, num4, -1, rec.Heading, 0f);
-				taskAt = now + 300;
-			}
-			else if (!flag5 && moving)
-			{
-				Function.Call(Hash.CLEAR_PED_TASKS, Handle);
-			}
-			moving = flag5;
-			if (flag5 || vector3.Length() > 0.5f)
-			{
-				float z = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, Handle).Z;
-				Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vector.X + vector3.X * 2f, vector.Y + vector3.Y * 2f, z);
-			}
-			else
-			{
-				Function.Call(Hash.SET_ENTITY_HEADING, Handle, rec.Heading);
+				bool flag5 = num3 > 0.3f;
+				if (flag5 && (now >= taskAt || !moving))
+				{
+					Vector3 vector3 = vector2 + new Vector3(vector.X, vector.Y, 0f);
+					float num4 = ((num3 < 2.5f) ? 1f : ((!(num3 < 5.5f)) ? 3f : 2f));
+					Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector3.X, vector3.Y, vector3.Z, num4, -1, rec.Heading, 0f);
+					taskAt = now + 300;
+				}
+				else if (!flag5 && moving)
+				{
+					Function.Call(Hash.CLEAR_PED_TASKS, Handle);
+				}
+				moving = flag5;
+				if (flag5 || err.Length() > 0.5f)
+				{
+					float z = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, Handle).Z;
+					Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vector.X + err.X * 2f, vector.Y + err.Y * 2f, z);
+				}
+				else
+				{
+					Function.Call(Hash.SET_ENTITY_HEADING, Handle, rec.Heading);
+				}
 			}
 		}
 
@@ -374,9 +400,9 @@ public class WorldSync
 			int num = Function.Call<int>(Hash.GET_ENTITY_HEALTH, Handle);
 			if (num < 5000 || flag)
 			{
-				bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ANY_PED, Handle) && !CoopUtil.HitByVehicle(Handle);
 				int handle = Game.Player.Character.Handle;
-				Vector3 vector = ((!Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true)) ? Vector3.Zero : (CoopUtil.Pos(Handle) - CoopUtil.Pos(handle)));
+				bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, Handle, handle, true) && !CoopUtil.HitByVehicle(Handle);
+				Vector3 vector = ((!flag2) ? Vector3.Zero : (CoopUtil.Pos(Handle) - CoopUtil.Pos(handle)));
 				int num2 = CoopUtil.LastHitBone(Handle);
 				bool flag3 = num2 == 31086;
 				uint num3 = (uint)Function.Call<int>(Hash.GET_SELECTED_PED_WEAPON, handle);
@@ -399,6 +425,61 @@ public class WorldSync
 			}
 		}
 
+		private bool FightHere(PedRec r, int target, Vector3 pos, Vector3 vel, float speed, Vector3 err, int now)
+		{
+			switch ((r.Combat == 2 && target != 0) ? 2 : ((r.Combat == 1) ? 1 : 0))
+			{
+			case 0:
+				if (fightMode != 0)
+				{
+					fightMode = 0;
+					Function.Call(Hash.CLEAR_PED_TASKS, Handle);
+				}
+				return false;
+			case 2:
+				if (fightMode != 2 || fightTarget != target)
+				{
+					Function.Call(Hash.TASK_COMBAT_PED, Handle, target, 0, 16);
+				}
+				fightMode = 2;
+				fightTarget = target;
+				moving = false;
+				return true;
+			default:
+			{
+				bool flag = speed > 0.3f;
+				if (fightMode != 1 || fightTarget != target || now >= fightAt)
+				{
+					fightAt = now + ((!flag) ? 1000 : 300);
+					Vector3 vector = pos + new Vector3(vel.X, vel.Y, 0f);
+					float num = ((speed < 2.5f) ? 1f : ((!(speed < 5.5f)) ? 3f : 2f));
+					if (target != 0 && flag)
+					{
+						Function.Call(Hash.TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY, Handle, vector.X, vector.Y, vector.Z, target, num, false, 0.5f, 4f, true, 0, false, FullAuto, -1);
+					}
+					else if (target != 0)
+					{
+						Function.Call(Hash.TASK_AIM_GUN_AT_ENTITY, Handle, target, -1, false);
+					}
+					else
+					{
+						Vector3 vector2 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, Handle, 0f, 10f, 0.5f);
+						Function.Call(Hash.TASK_AIM_GUN_AT_COORD, Handle, vector2.X, vector2.Y, vector2.Z, -1, false, false);
+					}
+				}
+				fightMode = 1;
+				fightTarget = target;
+				moving = flag;
+				if (flag || err.Length() > 0.5f)
+				{
+					float z = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, Handle).Z;
+					Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vel.X + err.X * 2f, vel.Y + err.Y * 2f, z);
+				}
+				return true;
+			}
+			}
+		}
+
 		private static string SeatTaken(int veh, int seat)
 		{
 			int num = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false);
@@ -412,9 +493,16 @@ public class WorldSync
 
 		public void Shoot(uint w, Vector3 target)
 		{
-			if (Handle != 0 && CoopUtil.Exists(Handle))
+			if (Handle != 0 && CoopUtil.Exists(Handle) && !CoopUtil.Dead(Handle))
 			{
-				CoopUtil.ShowShot(Handle, w, target);
+				if (w != weapon && w != Unarmed)
+				{
+					weapon = w;
+					Function.Call(Hash.REQUEST_WEAPON_ASSET, w, 31, 0);
+					Function.Call(Hash.GIVE_WEAPON_TO_PED, Handle, w, 9999, false, true);
+					Function.Call(Hash.SET_CURRENT_PED_WEAPON, Handle, w, true);
+				}
+				Function.Call(Hash.SET_PED_SHOOTS_AT_COORD, Handle, target.X, target.Y, target.Z, true);
 			}
 		}
 
@@ -617,6 +705,7 @@ public class WorldSync
 				PedRec pedRec = PedRecord(item7, num2, hashSet);
 				if (pedRec != null)
 				{
+					Fight(pedRec, item7, handle, remote);
 					list8.Add(pedRec);
 					sentPeds.Add(item7);
 				}
@@ -670,6 +759,86 @@ public class WorldSync
 		}
 		int num = Function.Call<int>(Hash.GET_PED_TYPE, h);
 		return num != 6 && num != 27 && num != 29;
+	}
+
+	private void Fight(PedRec r, int h, int me, Remote remote)
+	{
+		bool flag = Function.Call<bool>(Hash.IS_PED_IN_MELEE_COMBAT, h);
+		if (!flag && !Function.Call<bool>(Hash.IS_PED_IN_COMBAT, h, 0))
+		{
+			return;
+		}
+		r.Combat = (byte)((!flag && Function.Call<bool>(Hash.IS_PED_ARMED, h, 6)) ? 1 : 2);
+		int num = Function.Call<int>(Hash.GET_PED_TARGET_FROM_COMBAT_PED, h, 0);
+		if (num == 0 || !CoopUtil.Exists(num))
+		{
+			return;
+		}
+		if (num == me)
+		{
+			r.TargetKind = 1;
+			return;
+		}
+		if (num == remote.PedHandle)
+		{
+			r.TargetKind = 2;
+			return;
+		}
+		if (CoopUtil.Puppets.Contains(num))
+		{
+			foreach (KeyValuePair<int, PedClone> ped in peds)
+			{
+				if (ped.Value.Handle == num)
+				{
+					r.TargetKind = 3;
+					r.Target = ped.Key;
+					break;
+				}
+			}
+			return;
+		}
+		r.TargetKind = 4;
+		r.Target = num;
+	}
+
+	private int TargetHere(PedRec r, Remote remote)
+	{
+		PedClone value;
+		return r.TargetKind switch
+		{
+			1 => remote?.PedHandle ?? 0, 
+			2 => Game.Player.Character.Handle, 
+			3 => (CoopUtil.Exists(r.Target) && !CoopUtil.Puppets.Contains(r.Target)) ? r.Target : 0, 
+			4 => (peds.TryGetValue(r.Target, out value) && CoopUtil.Exists(value.Handle)) ? value.Handle : 0, 
+			_ => 0, 
+		};
+	}
+
+	public void Resync()
+	{
+		foreach (PedClone value in peds.Values)
+		{
+			try
+			{
+				value.Delete();
+			}
+			catch (Exception)
+			{
+			}
+		}
+		peds.Clear();
+		pushing.Clear();
+		foreach (VehPuppet value2 in vehs.Values)
+		{
+			try
+			{
+				value2.Rebuild();
+			}
+			catch (Exception)
+			{
+			}
+		}
+		vehs.Clear();
 	}
 
 	public bool HasTwin(int model, Vector3 at, bool vehicle)

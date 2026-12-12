@@ -26,6 +26,18 @@ public class Msg
 
 	public int NewId;
 
+	public byte Hour;
+
+	public byte Minute;
+
+	public byte Second;
+
+	public uint Weather1;
+
+	public uint Weather2;
+
+	public float WeatherMix;
+
 	public int Cash;
 
 	public string Channel;

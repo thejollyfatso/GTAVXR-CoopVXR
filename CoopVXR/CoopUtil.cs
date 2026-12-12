@@ -51,6 +51,12 @@ public static class CoopUtil
 
 	private static int peerGroup;
 
+	private static readonly int[] StandingGroups = Groups("COP", "ARMY", "SECURITY_GUARD", "PRIVATE_SECURITY", "PRISONER", "HATES_PLAYER", "DEALER", "AGGRESSIVE_INVESTIGATE", "AMBIENT_GANG_LOST", "AMBIENT_GANG_MEXICAN", "AMBIENT_GANG_FAMILY", "AMBIENT_GANG_BALLAS", "AMBIENT_GANG_MARABUNTE", "AMBIENT_GANG_CULT", "AMBIENT_GANG_SALVA", "AMBIENT_GANG_WEICHENG", "AMBIENT_GANG_HILLBILLY");
+
+	private static readonly int CopGroup = Joaat("COP");
+
+	private const int Hate = 5;
+
 	private static readonly int RunOver = Joaat("WEAPON_RUN_OVER_BY_CAR");
 
 	private static readonly int Rammed = Joaat("WEAPON_RAMMED_BY_CAR");
@@ -386,6 +392,41 @@ public static class CoopUtil
 		Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, 3, peerGroup, num);
 		Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, 3, num, peerGroup);
 		return peerGroup;
+	}
+
+	private static int[] Groups(params string[] names)
+	{
+		int[] array = new int[names.Length];
+		for (int i = 0; i < names.Length; i++)
+		{
+			array[i] = Joaat(names[i]);
+		}
+		return array;
+	}
+
+	public static void MirrorRelations(bool theyAreWanted)
+	{
+		int num = PeerGroup();
+		int num2 = Joaat("PLAYER");
+		int[] standingGroups = StandingGroups;
+		foreach (int num3 in standingGroups)
+		{
+			int num4 = Function.Call<int>(Hash.GET_RELATIONSHIP_BETWEEN_GROUPS, num3, num2);
+			int num5 = Function.Call<int>(Hash.GET_RELATIONSHIP_BETWEEN_GROUPS, num2, num3);
+			if (num3 == CopGroup && theyAreWanted)
+			{
+				num4 = 5;
+				num5 = 5;
+			}
+			Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, num4, num3, num);
+			Function.Call(Hash.SET_RELATIONSHIP_BETWEEN_GROUPS, num5, num, num3);
+		}
+	}
+
+	public static void Repair(int veh)
+	{
+		Function.Call(Hash.SET_VEHICLE_FIXED, veh);
+		Function.Call(Hash.SET_VEHICLE_DEFORMATION_FIXED, veh);
 	}
 
 	public static int Joaat(string s)

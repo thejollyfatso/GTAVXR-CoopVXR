@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.2";
+	public const string Version = "v2.3";
 
 	private const int SendEveryMs = 50;
 
@@ -30,6 +30,10 @@ public class CoopScript : Script
 	private int nextSend;
 
 	private int nextHeat;
+
+	private int nextRelations;
+
+	private int nextClock;
 
 	private bool wasShooting;
 
@@ -56,6 +60,8 @@ public class CoopScript : Script
 	private readonly List<string> relayChannels = new List<string>();
 
 	private readonly List<byte[]> relayData = new List<byte[]>();
+
+	private bool clockLogged;
 
 	private const int BarrelFlags = 287;
 
@@ -118,6 +124,12 @@ public class CoopScript : Script
 			Slot = (int)CoopSettings.Num("PayContactIndex", 3f),
 			Kind = 3
 		});
+		contacts.Add(new Contact
+		{
+			Name = CoopSettings.Str("ResyncContactName", "Co-op Resync"),
+			Slot = (int)CoopSettings.Num("ResyncContactIndex", 4f),
+			Kind = 4
+		});
 		payBase = (int)CoopSettings.Num("PayAmountIndex", 90f);
 		base.Tick += OnTick;
 		base.Aborted += OnAborted;
@@ -127,7 +139,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.2, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.3, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -136,6 +148,14 @@ public class CoopScript : Script
 		{
 		case 3:
 			return Pay();
+		case 4:
+			if (!session.Connected)
+			{
+				return "Not connected to anyone.";
+			}
+			Resync("you asked");
+			session.Send(CoopSession.ResyncPacket());
+			return "Resynced: every copy is being made again, on both sides.";
 		case 2:
 			if (!session.Connected || remote == null || remote.Latest == null)
 			{
@@ -412,6 +432,22 @@ public class CoopScript : Script
 		{
 			CoopUtil.Log("heat error: " + ex9.GetType().Name + ": " + ex9.Message);
 		}
+		try
+		{
+			Relations(gameTime);
+		}
+		catch (Exception ex10)
+		{
+			CoopUtil.Log("relations error: " + ex10.GetType().Name + ": " + ex10.Message);
+		}
+		try
+		{
+			SendClock(gameTime);
+		}
+		catch (Exception ex11)
+		{
+			CoopUtil.Log("clock error: " + ex11.GetType().Name + ": " + ex11.Message);
+		}
 		if (!teleportPending || closeAt >= 0 || answerAt >= 0)
 		{
 			return;
@@ -421,9 +457,9 @@ public class CoopScript : Script
 		{
 			Teleport();
 		}
-		catch (Exception ex10)
+		catch (Exception ex12)
 		{
-			CoopUtil.Log("teleport error: " + ex10.GetType().Name + ": " + ex10.Message);
+			CoopUtil.Log("teleport error: " + ex12.GetType().Name + ": " + ex12.Message);
 		}
 	}
 
@@ -575,7 +611,67 @@ public class CoopScript : Script
 			case MsgType.Adopted:
 				world.OnAdopted(item);
 				break;
+			case MsgType.Resync:
+				Resync("the other player asked");
+				CoopUtil.Msg("Co-op", "Resync", (session.PeerName ?? "The other player") + " resynced. Every copy is being made again.");
+				break;
+			case MsgType.Clock:
+				if (!session.IsHost)
+				{
+					ApplyClock(item);
+				}
+				break;
 			}
+		}
+	}
+
+	private void Resync(string why)
+	{
+		world.Resync();
+		if (remote != null)
+		{
+			remote.Resync();
+		}
+		CoopUtil.Log("resync (" + why + "): copies made again from the owners' records");
+	}
+
+	private void Relations(int now)
+	{
+		if (now >= nextRelations)
+		{
+			nextRelations = now + 1000;
+			PlayerState playerState = ((remote != null) ? remote.Latest : null);
+			CoopUtil.MirrorRelations(playerState != null && playerState.Wanted > 0);
+		}
+	}
+
+	private void SendClock(int now)
+	{
+		if (session.IsHost && now >= nextClock)
+		{
+			nextClock = now + 2000;
+			OutputArgument outputArgument = new OutputArgument();
+			OutputArgument outputArgument2 = new OutputArgument();
+			OutputArgument outputArgument3 = new OutputArgument();
+			Function.Call(Hash.GET_CURR_WEATHER_STATE, outputArgument, outputArgument2, outputArgument3);
+			session.Send(CoopSession.ClockPacket(Function.Call<int>(Hash.GET_CLOCK_HOURS), Function.Call<int>(Hash.GET_CLOCK_MINUTES), Function.Call<int>(Hash.GET_CLOCK_SECONDS), outputArgument.GetResult<uint>(), outputArgument2.GetResult<uint>(), outputArgument3.GetResult<float>()));
+		}
+	}
+
+	private void ApplyClock(Msg m)
+	{
+		int num = Function.Call<int>(Hash.GET_CLOCK_HOURS) * 60 + Function.Call<int>(Hash.GET_CLOCK_MINUTES);
+		int num2 = m.Hour * 60 + m.Minute;
+		int num3 = Math.Abs(num - num2);
+		if (Math.Min(num3, 1440 - num3) > 1)
+		{
+			Function.Call(Hash.SET_CLOCK_TIME, (int)m.Hour, (int)m.Minute, (int)m.Second);
+		}
+		Function.Call(Hash.SET_CURR_WEATHER_STATE, m.Weather1, m.Weather2, Math.Max(0f, Math.Min(1f, m.WeatherMix)));
+		if (!clockLogged)
+		{
+			clockLogged = true;
+			CoopUtil.Log("time and weather follow the host");
 		}
 	}
 
