@@ -18,11 +18,17 @@ public class WorldSync
 
 		private int dentAt;
 
+		private int fadeAt;
+
 		private bool exploded;
 
 		private bool entering;
 
-		public void Update(int now)
+		private bool twin;
+
+		private VehRec twinChecked;
+
+		public void Update(int now, WorldSync world)
 		{
 			VehRec rec = Rec;
 			if (Handle != 0 && (!CoopUtil.Exists(Handle) || model != rec.Model))
@@ -32,7 +38,7 @@ public class WorldSync
 			Vector3 rot = new Vector3(rec.Rx, rec.Ry, rec.Rz);
 			Vector3 vector = new Vector3(rec.Vx, rec.Vy, rec.Vz);
 			float num = (float)Math.Min(Math.Max(now - Seen, 0), 300) / 1000f;
-			Vector3 pos = new Vector3(rec.Px, rec.Py, rec.Pz) + vector * num;
+			Vector3 vector2 = new Vector3(rec.Px, rec.Py, rec.Pz) + vector * num;
 			if (Handle == 0)
 			{
 				int num2 = CoopUtil.CopyOf(rec.Id);
@@ -45,7 +51,17 @@ public class WorldSync
 			}
 			if (Handle == 0)
 			{
-				if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
+				if (rec != twinChecked)
+				{
+					twinChecked = rec;
+					bool flag = twin;
+					twin = world.HasTwin(rec.Model, vector2, vehicle: true);
+					if (twin && !flag)
+					{
+						CoopUtil.Log("their vehicle " + rec.Id + " has a twin here: not copied");
+					}
+				}
+				if (twin || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
 				{
 					return;
 				}
@@ -54,7 +70,7 @@ public class WorldSync
 				{
 					return;
 				}
-				Handle = Function.Call<int>(Hash.CREATE_VEHICLE, rec.Model, pos.X, pos.Y, pos.Z, rot.Z, false, true, false);
+				Handle = Function.Call<int>(Hash.CREATE_VEHICLE, rec.Model, vector2.X, vector2.Y, vector2.Z, rot.Z, false, true, false);
 				Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, rec.Model);
 				if (Handle == 0)
 				{
@@ -67,6 +83,11 @@ public class WorldSync
 				Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, Handle, true, true);
 				Function.Call(Hash.SET_VEHICLE_COLOURS, Handle, (int)rec.Prim, (int)rec.Sec);
 				Function.Call(Hash.SET_ENTITY_ROTATION, Handle, rot.X, rot.Y, rot.Z, 2, true);
+				fadeAt = now;
+			}
+			if (fadeAt != 0 && !CoopUtil.FadeIn(Handle, fadeAt, now))
+			{
+				fadeAt = 0;
 			}
 			if ((rec.Flags & 1) != 0)
 			{
@@ -82,26 +103,27 @@ public class WorldSync
 			{
 				return;
 			}
-			bool flag = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_TRYING_TO_ENTER, handle) == Handle;
-			if (flag != entering)
+			bool flag2 = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_TRYING_TO_ENTER, handle) == Handle;
+			if (flag2 != entering)
 			{
-				entering = flag;
-				CoopUtil.Log((!flag) ? "vehicle copy entry over" : "getting into a vehicle copy: sync paused");
+				entering = flag2;
+				CoopUtil.Log((!flag2) ? "vehicle copy entry over" : "getting into a vehicle copy: sync paused");
 			}
-			if (!flag)
+			if (!flag2)
 			{
-				CoopUtil.FollowVehicle(Handle, pos, rot, vector);
+				CoopUtil.FollowVehicle(Handle, vector2, rot, vector);
 				CoopUtil.ApplyDamage(Handle, rec.Dmg, ref dentAt);
-				bool flag2 = (rec.Flags & 2) != 0;
-				if (flag2 != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, Handle))
+				bool flag3 = (rec.Flags & 2) != 0;
+				if (flag3 != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, Handle))
 				{
-					Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Handle, flag2, true, true);
+					Function.Call(Hash.SET_VEHICLE_ENGINE_ON, Handle, flag3, true, true);
 				}
-				bool flag3 = (rec.Flags & 4) != 0;
-				if (flag3 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, Handle))
+				bool flag4 = (rec.Flags & 4) != 0;
+				if (flag4 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, Handle))
 				{
-					Function.Call(Hash.SET_VEHICLE_SIREN, Handle, flag3);
+					Function.Call(Hash.SET_VEHICLE_SIREN, Handle, flag4);
 				}
+				CoopUtil.Horn(Handle, (rec.Flags & 8) != 0);
 			}
 		}
 
@@ -139,6 +161,14 @@ public class WorldSync
 
 		private int diedAt;
 
+		private int fadeAt;
+
+		private bool twin;
+
+		private PedRec twinChecked;
+
+		private string seatNote;
+
 		private uint weapon;
 
 		private PedRec shown;
@@ -163,6 +193,10 @@ public class WorldSync
 		public void Update(int id, WorldSync world, Remote remote, CoopSession session, int now)
 		{
 			PedRec rec = Rec;
+			if (Handle != 0 && CoopUtil.Exists(Handle) && model != rec.Model)
+			{
+				CoopUtil.Log("their ped " + id + " changed model " + model + " -> " + rec.Model + (((rec.Flags & 2) == 0) ? string.Empty : (" in vehicle " + rec.VehId + " seat " + rec.Seat)) + ": copy replaced");
+			}
 			if (Handle != 0 && (!CoopUtil.Exists(Handle) || model != rec.Model))
 			{
 				Delete();
@@ -175,7 +209,21 @@ public class WorldSync
 			int num2 = (flag2 ? world.VehicleFor(rec) : 0);
 			if (Handle == 0)
 			{
-				if (flag || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
+				if (flag)
+				{
+					return;
+				}
+				if (!flag2 && rec != twinChecked)
+				{
+					twinChecked = rec;
+					bool flag3 = twin;
+					twin = world.HasTwin(rec.Model, vector2, vehicle: false);
+					if (twin && !flag3)
+					{
+						CoopUtil.Log("their ped " + id + " has a twin here: not copied");
+					}
+				}
+				if ((!flag2 && twin) || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
 				{
 					return;
 				}
@@ -197,6 +245,11 @@ public class WorldSync
 				shown = null;
 				lookSet = false;
 				MakeClone(Handle, rec.Group);
+				fadeAt = now;
+			}
+			if (fadeAt != 0 && !CoopUtil.FadeIn(Handle, fadeAt, now))
+			{
+				fadeAt = 0;
 			}
 			if (flag)
 			{
@@ -246,14 +299,23 @@ public class WorldSync
 			}
 			if (flag2)
 			{
-				bool flag3 = num2 != 0 && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num2, (int)rec.Seat, false) == Handle;
-				if (!flag3 && num2 != 0 && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))
+				bool flag4 = num2 != 0 && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num2, (int)rec.Seat, false) == Handle;
+				if (!flag4 && num2 != 0 && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))
 				{
 					Function.Call(Hash.SET_PED_INTO_VEHICLE, Handle, num2, (int)rec.Seat);
-					flag3 = true;
+					flag4 = true;
 				}
-				Function.Call(Hash.SET_ENTITY_VISIBLE, Handle, flag3, false);
-				Function.Call(Hash.SET_ENTITY_COLLISION, Handle, flag3, true);
+				string text = (flag4 ? null : ((num2 != 0) ? SeatTaken(num2, rec.Seat) : ("vehicle " + rec.VehId + " not here")));
+				if (text != seatNote)
+				{
+					seatNote = text;
+					if (text != null)
+					{
+						CoopUtil.Log("their ped " + id + " (model " + rec.Model + ") not seated: " + text);
+					}
+				}
+				Function.Call(Hash.SET_ENTITY_VISIBLE, Handle, flag4, false);
+				Function.Call(Hash.SET_ENTITY_COLLISION, Handle, flag4, true);
 				return;
 			}
 			if (!Function.Call<bool>(Hash.IS_ENTITY_VISIBLE, Handle))
@@ -282,20 +344,20 @@ public class WorldSync
 				return;
 			}
 			float num3 = new Vector2(vector.X, vector.Y).Length();
-			bool flag4 = num3 > 0.3f;
-			if (flag4 && (now >= taskAt || !moving))
+			bool flag5 = num3 > 0.3f;
+			if (flag5 && (now >= taskAt || !moving))
 			{
 				Vector3 vector4 = vector2 + new Vector3(vector.X, vector.Y, 0f);
 				float num4 = ((num3 < 2.5f) ? 1f : ((!(num3 < 5.5f)) ? 3f : 2f));
 				Function.Call(Hash.TASK_GO_STRAIGHT_TO_COORD, Handle, vector4.X, vector4.Y, vector4.Z, num4, -1, rec.Heading, 0f);
 				taskAt = now + 300;
 			}
-			else if (!flag4 && moving)
+			else if (!flag5 && moving)
 			{
 				Function.Call(Hash.CLEAR_PED_TASKS, Handle);
 			}
-			moving = flag4;
-			if (flag4 || vector3.Length() > 0.5f)
+			moving = flag5;
+			if (flag5 || vector3.Length() > 0.5f)
 			{
 				float z = Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, Handle).Z;
 				Function.Call(Hash.SET_ENTITY_VELOCITY, Handle, vector.X + vector3.X * 2f, vector.Y + vector3.Y * 2f, z);
@@ -335,6 +397,17 @@ public class WorldSync
 					Function.Call(Hash.SET_ENTITY_HEALTH, Handle, 5000, 0, 0);
 				}
 			}
+		}
+
+		private static string SeatTaken(int veh, int seat)
+		{
+			int num = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false);
+			if (num == 0)
+			{
+				return "seat " + seat + " not free (no one in it)";
+			}
+			string text = ((num == Game.Player.Character.Handle) ? "you" : ((!CoopUtil.Puppets.Contains(num)) ? "a ped of ours" : "another copy"));
+			return "seat " + seat + " taken by " + text + " (model " + Function.Call<int>(Hash.GET_ENTITY_MODEL, num) + ")";
 		}
 
 		public void Shoot(uint w, Vector3 target)
@@ -391,6 +464,12 @@ public class WorldSync
 	private int nextPush;
 
 	private bool shared;
+
+	private const float TwinMetres = 2f;
+
+	private List<int> ownPeds = new List<int>();
+
+	private List<int> ownVehs = new List<int>();
 
 	private const int MaxUsed = 8;
 
@@ -475,6 +554,8 @@ public class WorldSync
 				list3.Add(item3);
 			}
 		}
+		ownPeds = new List<int>(list3);
+		ownVehs = new List<int>(list2);
 		if (num2 != 0)
 		{
 			Used(num2);
@@ -507,7 +588,7 @@ public class WorldSync
 			{
 				break;
 			}
-			if (item6 == num2 || CoopUtil.Puppets.Contains(item6))
+			if (item6 == num2 || CoopUtil.Puppets.Contains(item6) || Function.Call<int>(Hash.GET_VEHICLE_CLASS, item6) == 21)
 			{
 				continue;
 			}
@@ -591,6 +672,19 @@ public class WorldSync
 		return num != 6 && num != 27 && num != 29;
 	}
 
+	public bool HasTwin(int model, Vector3 at, bool vehicle)
+	{
+		foreach (int item in (!vehicle) ? ownPeds : ownVehs)
+		{
+			if (CoopUtil.Puppets.Contains(item) || !CoopUtil.Exists(item) || Function.Call<int>(Hash.GET_ENTITY_MODEL, item) != model || !(CoopUtil.Pos(item).DistanceTo(at) <= 2f))
+			{
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
 	private void Used(int veh)
 	{
 		if (!CoopUtil.Puppets.Contains(veh))
@@ -667,6 +761,10 @@ public class WorldSync
 		if (Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, h))
 		{
 			b |= 4;
+		}
+		if (Function.Call<bool>(Hash.IS_HORN_ACTIVE, h))
+		{
+			b |= 8;
 		}
 		vehRec.Flags = b;
 		vehRec.Dmg = CoopUtil.ReadDamage(h);
@@ -786,7 +884,7 @@ public class WorldSync
 			}
 			try
 			{
-				veh.Value.Update(now);
+				veh.Value.Update(now, this);
 			}
 			catch (Exception ex)
 			{

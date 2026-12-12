@@ -43,6 +43,10 @@ public static class CoopUtil
 		Joaat("player_two")
 	};
 
+	private static readonly int HornHeld = Joaat("HELDDOWN");
+
+	public const int FadeMs = 600;
+
 	private static readonly string[] SeatBones = new string[9] { "seat_pside_f", "seat_dside_r", "seat_pside_r", "seat_dside_r1", "seat_pside_r1", "seat_dside_r2", "seat_pside_r2", "seat_dside_r3", "seat_pside_r3" };
 
 	private static int peerGroup;
@@ -296,6 +300,26 @@ public static class CoopUtil
 	public static string Fmt(Vector3 v)
 	{
 		return "(" + v.X.ToString("0") + ", " + v.Y.ToString("0") + ", " + v.Z.ToString("0") + ")";
+	}
+
+	public static void Horn(int veh, bool on)
+	{
+		if (on && !Function.Call<bool>(Hash.IS_HORN_ACTIVE, veh))
+		{
+			Function.Call(Hash.START_VEHICLE_HORN, veh, 250, HornHeld, false);
+		}
+	}
+
+	public static bool FadeIn(int h, int since, int now)
+	{
+		int num = (now - since) * 255 / 600;
+		if (num >= 255)
+		{
+			Function.Call(Hash.RESET_ENTITY_ALPHA, h);
+			return false;
+		}
+		Function.Call(Hash.SET_ENTITY_ALPHA, h, Math.Max(0, num), false);
+		return true;
 	}
 
 	public static int FreeSeat(int veh, bool orDriver)

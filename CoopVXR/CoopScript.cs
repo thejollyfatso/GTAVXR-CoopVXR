@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.1";
+	public const string Version = "v2.2";
 
 	private const int SendEveryMs = 50;
 
@@ -127,7 +127,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.2, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -780,6 +780,10 @@ public class CoopScript : Script
 					if (Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, num2))
 					{
 						b2 |= 2;
+					}
+					if (Function.Call<bool>(Hash.IS_HORN_ACTIVE, num2))
+					{
+						b2 |= 4;
 					}
 					playerState.VFlags = b2;
 					playerState.Dmg = CoopUtil.ReadDamage(num2);

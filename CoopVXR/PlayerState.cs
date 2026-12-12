@@ -22,6 +22,8 @@ public class PlayerState
 
 	public const byte VSiren = 2;
 
+	public const byte VHorn = 4;
+
 	public int Time;
 
 	public float Px;

@@ -8,6 +8,8 @@ public class VehRec
 
 	public const byte FSiren = 4;
 
+	public const byte FHorn = 8;
+
 	public int Id;
 
 	public int Model;

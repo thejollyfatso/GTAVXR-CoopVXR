@@ -454,6 +454,7 @@ public class Remote
 		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, ped, 5000);
 		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 		Function.Call(Hash.SET_PED_CAN_ARM_IK, ped, true);
+		Function.Call(Hash.SET_PED_CAN_BE_TARGETTED_BY_PLAYER, ped, Game.Player.Handle, false);
 		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, ped, CoopUtil.PeerGroup());
 		blip = Function.Call<int>(Hash.ADD_BLIP_FOR_ENTITY, ped);
 		Function.Call(Hash.SET_BLIP_COLOUR, blip, 3);
@@ -695,6 +696,7 @@ public class Remote
 			{
 				Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag2);
 			}
+			CoopUtil.Horn(veh, (s.VFlags & 4) != 0);
 		}
 	}
 
@@ -721,6 +723,7 @@ public class Remote
 			{
 				CoopUtil.FollowVehicle(vehId, vpos, vrot, vvel);
 				CoopUtil.ApplyDamage(vehId, s.Dmg, ref dentAt);
+				CoopUtil.Horn(vehId, (s.VFlags & 4) != 0);
 			}
 		}
 	}
