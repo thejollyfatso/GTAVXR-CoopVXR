@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.3";
+	public const string Version = "v2.3.1";
 
 	private const int SendEveryMs = 50;
 
@@ -79,6 +79,8 @@ public class CoopScript : Script
 
 	private bool selectWasDown;
 
+	private bool contactsWasOpen;
+
 	private int selectQuery = -1;
 
 	private int dialSound = -1;
@@ -139,7 +141,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.3, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.3.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -972,6 +974,7 @@ public class CoopScript : Script
 		if (Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashFlashhand) == 0)
 		{
 			selectWasDown = false;
+			contactsWasOpen = false;
 			selectQuery = -1;
 			return;
 		}
@@ -981,7 +984,9 @@ public class CoopScript : Script
 			movieHandle = 0;
 			return;
 		}
-		if (Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashAppContacts) > 0)
+		bool flag = Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashAppContacts) > 0;
+		bool flag2 = Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, 176);
+		if (flag)
 		{
 			for (int i = 0; i < contacts.Count; i++)
 			{
@@ -991,14 +996,14 @@ public class CoopScript : Script
 			{
 				DrawPay(num);
 			}
-			bool flag = Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, 176);
-			if (flag && !selectWasDown && selectQuery < 0 && answerAt < 0)
+			if (flag2 && !selectWasDown && contactsWasOpen && selectQuery < 0 && answerAt < 0)
 			{
 				Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, num, "GET_CURRENT_SELECTION");
 				selectQuery = Function.Call<int>(Hash.END_SCALEFORM_MOVIE_METHOD_RETURN_VALUE);
 			}
-			selectWasDown = flag;
 		}
+		selectWasDown = flag2;
+		contactsWasOpen = flag;
 		if (selectQuery < 0 || !Function.Call<bool>(Hash.IS_SCALEFORM_MOVIE_METHOD_RETURN_VALUE_READY, selectQuery))
 		{
 			return;
