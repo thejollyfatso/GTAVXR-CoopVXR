@@ -99,7 +99,7 @@ public class WorldSync
 				return;
 			}
 			int handle = Game.Player.Character.Handle;
-			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, Handle, -1, false) == handle || Handle == CoopUtil.RemoteDrivenVeh)
+			if (CoopUtil.Occupant(Handle, -1) == handle || Handle == CoopUtil.RemoteDrivenVeh)
 			{
 				return;
 			}
@@ -321,7 +321,7 @@ public class WorldSync
 			}
 			if (flag2)
 			{
-				bool flag4 = num2 != 0 && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num2, (int)rec.Seat, false) == Handle;
+				bool flag4 = num2 != 0 && CoopUtil.Occupant(num2, rec.Seat) == Handle;
 				if (!flag4 && num2 != 0 && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))
 				{
 					Function.Call(Hash.SET_PED_INTO_VEHICLE, Handle, num2, (int)rec.Seat);
@@ -482,7 +482,7 @@ public class WorldSync
 
 		private static string SeatTaken(int veh, int seat)
 		{
-			int num = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false);
+			int num = CoopUtil.Occupant(veh, seat);
 			if (num == 0)
 			{
 				return "seat " + seat + " not free (no one in it)";
@@ -680,7 +680,7 @@ public class WorldSync
 			{
 				continue;
 			}
-			int num6 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item6, -1, false);
+			int num6 = CoopUtil.Occupant(item6, -1);
 			if (num6 != 0 && CoopUtil.Puppets.Contains(num6))
 			{
 				continue;
@@ -690,7 +690,7 @@ public class WorldSync
 			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item6);
 			for (int j = -1; j < num7; j++)
 			{
-				int num8 = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, item6, j, false);
+				int num8 = CoopUtil.Occupant(item6, j);
 				if (num8 != 0 && !list3.Contains(num8))
 				{
 					list3.Add(num8);

@@ -366,12 +366,21 @@ public static class CoopUtil
 		return Pos(veh);
 	}
 
+	public static int Occupant(int veh, int seat)
+	{
+		if (Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, seat, false))
+		{
+			return 0;
+		}
+		return Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, seat, false);
+	}
+
 	public static int SeatOf(int veh, int ped)
 	{
 		int num = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, veh);
 		for (int i = -1; i < num; i++)
 		{
-			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, i, false) == ped)
+			if (Occupant(veh, i) == ped)
 			{
 				return i;
 			}

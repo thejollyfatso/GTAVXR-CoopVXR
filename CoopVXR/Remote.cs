@@ -323,7 +323,7 @@ public class Remote
 	{
 		int handle = Game.Player.Character.Handle;
 		int num = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_TRYING_TO_ENTER, handle);
-		if (num == 0 || Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num, -1, false) != ped)
+		if (num == 0 || CoopUtil.Occupant(num, -1) != ped)
 		{
 			entryGuided = false;
 		}
@@ -701,13 +701,13 @@ public class Remote
 			CoopUtil.Log("vehicle copy created: model " + s.VehModel);
 		}
 		int num2 = s.Seat;
-		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, num2, false) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, num2, false))
+		if (CoopUtil.Occupant(veh, num2) != ped && Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, veh, num2, false))
 		{
 			Function.Call(Hash.SET_PED_INTO_VEHICLE, ped, veh, num2);
 			taskMode = 0;
 		}
 		CoopUtil.RemoteDrivenVeh = veh;
-		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, veh, -1, false) != Game.Player.Character.Handle)
+		if (CoopUtil.Occupant(veh, -1) != Game.Player.Character.Handle)
 		{
 			CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
 			CoopUtil.ApplyDamage(veh, s.Dmg, ref dentAt);
@@ -732,7 +732,7 @@ public class Remote
 		{
 			return;
 		}
-		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, (int)s.Seat, false) != ped)
+		if (CoopUtil.Occupant(vehId, s.Seat) != ped)
 		{
 			if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehId, (int)s.Seat, false))
 			{
@@ -744,7 +744,7 @@ public class Remote
 		if (s.Has(64))
 		{
 			int handle = Game.Player.Character.Handle;
-			if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, vehId, -1, false) != handle)
+			if (CoopUtil.Occupant(vehId, -1) != handle)
 			{
 				CoopUtil.FollowVehicle(vehId, vpos, vrot, vvel);
 				CoopUtil.ApplyDamage(vehId, s.Dmg, ref dentAt);
