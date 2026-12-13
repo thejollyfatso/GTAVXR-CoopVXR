@@ -6,6 +6,38 @@ using GTA.Native;
 
 public class WorldSync
 {
+	private class PopStats
+	{
+		public int Vehs;
+
+		public int Peds;
+
+		public int Near;
+
+		public int Mid;
+
+		public int Far;
+
+		public int Unseen;
+
+		public int WaitSum;
+
+		public int WaitN;
+
+		public int WaitMax;
+
+		public int Ahead;
+
+		public void Report(int loaded)
+		{
+			if (Vehs + Peds + Ahead != 0)
+			{
+				CoopUtil.Log("copies (10 s): " + Vehs + " vehicles and " + Peds + " peds made; on foot or in a vehicle of their own, appeared on screen " + Near + " within 40 m, " + Mid + " at 40-80 m, " + Far + " farther; " + Unseen + " off screen. Model waits avg " + ((WaitN != 0) ? (WaitSum / WaitN) : 0) + " ms, max " + WaitMax + " ms. Models loaded ahead: " + Ahead + " new, " + loaded + " kept.");
+				Vehs = (Peds = (Near = (Mid = (Far = (Unseen = (WaitSum = (WaitN = (WaitMax = (Ahead = 0)))))))));
+			}
+		}
+	}
+
 	public class VehPuppet
 	{
 		public VehRec Rec;
@@ -13,6 +45,10 @@ public class WorldSync
 		public int Seen;
 
 		public int Handle;
+
+		private int wantAt;
+
+		private int loadWait = -1;
 
 		private int model;
 
@@ -65,17 +101,28 @@ public class WorldSync
 				{
 					return;
 				}
+				if (wantAt == 0)
+				{
+					wantAt = now;
+				}
 				Function.Call(Hash.REQUEST_MODEL, rec.Model);
 				if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, rec.Model))
 				{
 					return;
 				}
+				if (loadWait < 0)
+				{
+					loadWait = now - wantAt;
+				}
 				Handle = Function.Call<int>(Hash.CREATE_VEHICLE, rec.Model, vector2.X, vector2.Y, vector2.Z, rot.Z, false, true, false);
-				Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, rec.Model);
+				world.ReleaseModel(rec.Model);
 				if (Handle == 0)
 				{
 					return;
 				}
+				world.Created(vehicle: true, inCar: false, vector2, 3f, loadWait);
+				wantAt = 0;
+				loadWait = -1;
 				model = rec.Model;
 				exploded = false;
 				CoopUtil.Puppets.Add(Handle);
@@ -165,6 +212,10 @@ public class WorldSync
 
 		public int Handle;
 
+		private int wantAt;
+
+		private int loadWait = -1;
+
 		private int model;
 
 		private int taskAt;
@@ -250,17 +301,28 @@ public class WorldSync
 				{
 					return;
 				}
+				if (wantAt == 0)
+				{
+					wantAt = now;
+				}
 				Function.Call(Hash.REQUEST_MODEL, rec.Model);
 				if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, rec.Model))
 				{
 					return;
 				}
+				if (loadWait < 0)
+				{
+					loadWait = now - wantAt;
+				}
 				Handle = ((!flag2) ? Function.Call<int>(Hash.CREATE_PED, 4, rec.Model, vector2.X, vector2.Y, vector2.Z, rec.Heading, false, true) : Function.Call<int>(Hash.CREATE_PED_INSIDE_VEHICLE, num2, 4, rec.Model, (int)rec.Seat, false, true));
-				Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, rec.Model);
+				world.ReleaseModel(rec.Model);
 				if (Handle == 0)
 				{
 					return;
 				}
+				world.Created(vehicle: false, flag2, vector2, 1f, loadWait);
+				wantAt = 0;
+				loadWait = -1;
 				model = rec.Model;
 				deadShown = false;
 				diedAt = 0;
@@ -540,6 +602,24 @@ public class WorldSync
 
 	private static readonly uint Unarmed = 2725352035u;
 
+	private const float VehRadius = 3f;
+
+	private const float PedRadius = 1f;
+
+	private const float StickyMetres = 30f;
+
+	private const float ApartBuffer = 50f;
+
+	private const int RampMs = 5000;
+
+	private const int ModelsEveryMs = 1000;
+
+	private const int ModelKeepMs = 10000;
+
+	private const int MaxLoading = 96;
+
+	private const int StatsEveryMs = 10000;
+
 	private readonly Dictionary<int, PedClone> peds = new Dictionary<int, PedClone>();
 
 	private readonly Dictionary<int, VehPuppet> vehs = new Dictionary<int, VehPuppet>();
@@ -548,9 +628,19 @@ public class WorldSync
 
 	private readonly List<int> sentPeds = new List<int>();
 
+	private readonly HashSet<int> lastVehs = new HashSet<int>();
+
 	private int nextSend;
 
 	private int nextPush;
+
+	private int nextModels;
+
+	private int nextRelease;
+
+	private int nextStats;
+
+	private float density = 1f;
 
 	private bool shared;
 
@@ -566,6 +656,10 @@ public class WorldSync
 
 	public const byte FYourVehicle = 8;
 
+	private readonly Dictionary<int, int> loading = new Dictionary<int, int>();
+
+	private readonly PopStats stats = new PopStats();
+
 	private float Radius => CoopSettings.Num("WorldRadius", 150f);
 
 	public void Send(int now, CoopSession session, Remote remote)
@@ -579,7 +673,12 @@ public class WorldSync
 		}
 		Vector3 vector = new Vector3(playerState.Px, playerState.Py, playerState.Pz);
 		float num = CoopUtil.Pos(handle).DistanceTo(vector);
-		shared = ((!shared) ? (num <= Radius) : (num <= Radius + 20f));
+		bool flag = shared;
+		shared = ((!shared) ? (num <= Radius) : (num <= Radius + 50f));
+		if (shared != flag)
+		{
+			CoopUtil.Log((!shared) ? ("apart (" + num.ToString("0") + " m): own population easing back to full") : ("together (" + num.ToString("0") + " m): copies shared, own population easing to half"));
+		}
 		foreach (int sentPed in sentPeds)
 		{
 			if (CoopUtil.Exists(sentPed) && Function.Call<bool>(Hash.IS_PED_SHOOTING, sentPed))
@@ -595,7 +694,9 @@ public class WorldSync
 		}
 		nextSend = now + 100;
 		List<int> list = new List<int>(sentPeds);
+		HashSet<int> hashSet = new HashSet<int>(lastVehs);
 		sentPeds.Clear();
+		lastVehs.Clear();
 		if (!shared)
 		{
 			return;
@@ -643,6 +744,18 @@ public class WorldSync
 				list3.Add(item3);
 			}
 		}
+		foreach (int item4 in hashSet)
+		{
+			if (!list2.Contains(item4))
+			{
+				list2.Add(item4);
+			}
+		}
+		if (now >= nextModels)
+		{
+			nextModels = now + 1000;
+			SendModels(session, handle, list2, list3);
+		}
 		ownPeds = new List<int>(list3);
 		ownVehs = new List<int>(list2);
 		if (num2 != 0)
@@ -655,43 +768,44 @@ public class WorldSync
 			Used(seatedVehicle);
 		}
 		List<int> list6 = new List<int>();
-		foreach (int item4 in used)
+		foreach (int item5 in used)
 		{
-			if (CoopUtil.Exists(item4) && CoopUtil.Pos(item4).DistanceToSquared(vector) <= num4)
-			{
-				list6.Add(item4);
-			}
-		}
-		foreach (int item5 in Nearest(list2, vector, num3))
-		{
-			if (!list6.Contains(item5))
+			if (CoopUtil.Exists(item5) && CoopUtil.Pos(item5).DistanceToSquared(vector) <= num4)
 			{
 				list6.Add(item5);
 			}
 		}
+		foreach (int item6 in Nearest(list2, vector, num3, hashSet))
+		{
+			if (!list6.Contains(item6))
+			{
+				list6.Add(item6);
+			}
+		}
 		List<VehRec> list7 = new List<VehRec>();
-		HashSet<int> hashSet = new HashSet<int>();
-		foreach (int item6 in list6)
+		HashSet<int> hashSet2 = new HashSet<int>();
+		foreach (int item7 in list6)
 		{
 			if (list7.Count >= num3)
 			{
 				break;
 			}
-			if (item6 == num2 || CoopUtil.Puppets.Contains(item6) || Function.Call<int>(Hash.GET_VEHICLE_CLASS, item6) == 21)
+			if (item7 == num2 || CoopUtil.Puppets.Contains(item7) || Function.Call<int>(Hash.GET_VEHICLE_CLASS, item7) == 21)
 			{
 				continue;
 			}
-			int num6 = CoopUtil.Occupant(item6, -1);
+			int num6 = CoopUtil.Occupant(item7, -1);
 			if (num6 != 0 && CoopUtil.Puppets.Contains(num6))
 			{
 				continue;
 			}
-			list7.Add(VehRecord(item6));
-			hashSet.Add(item6);
-			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item6);
+			list7.Add(VehRecord(item7));
+			hashSet2.Add(item7);
+			lastVehs.Add(item7);
+			int num7 = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, item7);
 			for (int j = -1; j < num7; j++)
 			{
-				int num8 = CoopUtil.Occupant(item6, j);
+				int num8 = CoopUtil.Occupant(item7, j);
 				if (num8 != 0 && !list3.Contains(num8))
 				{
 					list3.Add(num8);
@@ -699,27 +813,58 @@ public class WorldSync
 			}
 		}
 		List<PedRec> list8 = new List<PedRec>();
-		foreach (int item7 in Nearest(list3, vector, max))
+		foreach (int item8 in Nearest(list3, vector, max, new HashSet<int>(list)))
 		{
-			if (item7 != handle && !CoopUtil.Puppets.Contains(item7) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item7))
+			if (item8 != handle && !CoopUtil.Puppets.Contains(item8) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item8))
 			{
-				PedRec pedRec = PedRecord(item7, num2, hashSet);
+				PedRec pedRec = PedRecord(item8, num2, hashSet2);
 				if (pedRec != null)
 				{
-					Fight(pedRec, item7, handle, remote);
+					Fight(pedRec, item8, handle, remote);
 					list8.Add(pedRec);
-					sentPeds.Add(item7);
+					sentPeds.Add(item8);
 				}
 			}
 		}
-		foreach (byte[] item8 in CoopSession.EntityPackets(list8, list7))
+		foreach (byte[] item9 in CoopSession.EntityPackets(list8, list7))
 		{
-			session.Send(item8);
+			session.Send(item9);
 		}
 		if (now >= nextPush)
 		{
 			nextPush = now + 1000;
 			Push(now, session, handle, vector);
+		}
+	}
+
+	private void SendModels(CoopSession session, int me, List<int> vehCand, List<int> pedCand)
+	{
+		List<int> list = new List<int>();
+		foreach (int item3 in vehCand)
+		{
+			if (!CoopUtil.Puppets.Contains(item3) && CoopUtil.Exists(item3) && Function.Call<int>(Hash.GET_VEHICLE_CLASS, item3) != 21)
+			{
+				int item = Function.Call<int>(Hash.GET_ENTITY_MODEL, item3);
+				if (!list.Contains(item))
+				{
+					list.Add(item);
+				}
+			}
+		}
+		foreach (int item4 in pedCand)
+		{
+			if (item4 != me && !CoopUtil.Puppets.Contains(item4) && CoopUtil.Exists(item4) && !Function.Call<bool>(Hash.IS_PED_A_PLAYER, item4))
+			{
+				int item2 = Function.Call<int>(Hash.GET_ENTITY_MODEL, item4);
+				if (!list.Contains(item2))
+				{
+					list.Add(item2);
+				}
+			}
+		}
+		if (list.Count > 0)
+		{
+			session.Send(CoopSession.ModelsPacket(list));
 		}
 	}
 
@@ -868,26 +1013,30 @@ public class WorldSync
 		}
 	}
 
-	private List<int> Nearest(List<int> all, Vector3 to, int max)
+	private List<int> Nearest(List<int> all, Vector3 to, int max, HashSet<int> sent)
 	{
 		List<int> list = new List<int>();
 		List<float> list2 = new List<float>();
-		float num = Radius * Radius;
 		foreach (int item in all)
 		{
-			if (!CoopUtil.Exists(item))
+			if (list.Contains(item) || !CoopUtil.Exists(item))
 			{
 				continue;
 			}
-			float num2 = CoopUtil.Pos(item).DistanceToSquared(to);
-			if (!(num2 > num))
+			float num = CoopUtil.Pos(item).DistanceTo(to);
+			bool flag = sent.Contains(item);
+			if (!(num > Radius + ((!flag) ? 0f : 30f)))
 			{
+				if (flag)
+				{
+					num = Math.Max(0f, num - 30f);
+				}
 				int i;
-				for (i = 0; i < list2.Count && list2[i] <= num2; i++)
+				for (i = 0; i < list2.Count && list2[i] <= num; i++)
 				{
 				}
 				list.Insert(i, item);
-				list2.Insert(i, num2);
+				list2.Insert(i, num);
 			}
 		}
 		if (list.Count > max)
@@ -1007,13 +1156,19 @@ public class WorldSync
 
 	public void Density()
 	{
-		if (shared)
+		float num = ((!shared) ? 1f : 0.5f);
+		if (density != num)
 		{
-			Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0.5f);
-			Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, 0.5f, 0.5f);
-			Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0.5f);
-			Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0.5f);
-			Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, 0.5f);
+			float num2 = 0.5f * Function.Call<float>(Hash.GET_FRAME_TIME) * 1000f / 5000f;
+			density = ((!(num < density)) ? Math.Min(num, density + num2) : Math.Max(num, density - num2));
+		}
+		if (!(density >= 1f))
+		{
+			Function.Call(Hash.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, density);
+			Function.Call(Hash.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME, density, density);
+			Function.Call(Hash.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
+			Function.Call(Hash.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
+			Function.Call(Hash.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME, density);
 		}
 	}
 
@@ -1086,6 +1241,99 @@ public class WorldSync
 		foreach (int item2 in list)
 		{
 			peds.Remove(item2);
+		}
+		if (now >= nextRelease)
+		{
+			nextRelease = now + 1000;
+			ReleaseOldModels(now);
+		}
+		if (now >= nextStats)
+		{
+			nextStats = now + 10000;
+			stats.Report(loading.Count);
+		}
+	}
+
+	public void Created(bool vehicle, bool inCar, Vector3 at, float r, int loadWait)
+	{
+		if (loadWait >= 0)
+		{
+			stats.WaitSum += loadWait;
+			stats.WaitN++;
+			if (loadWait > stats.WaitMax)
+			{
+				stats.WaitMax = loadWait;
+			}
+		}
+		if (vehicle)
+		{
+			stats.Vehs++;
+		}
+		else
+		{
+			stats.Peds++;
+		}
+		if (!inCar)
+		{
+			float num = CoopUtil.Pos(Game.Player.Character.Handle).DistanceTo(at);
+			if (!CoopUtil.OnScreen(at, r))
+			{
+				stats.Unseen++;
+			}
+			else if (num <= 40f)
+			{
+				stats.Near++;
+			}
+			else if (num <= 80f)
+			{
+				stats.Mid++;
+			}
+			else
+			{
+				stats.Far++;
+			}
+		}
+	}
+
+	public void OnModels(Msg m, int now)
+	{
+		foreach (int model in m.Models)
+		{
+			if (!loading.ContainsKey(model))
+			{
+				if (loading.Count >= 96 || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, model) || !Function.Call<bool>(Hash.IS_MODEL_VALID, model))
+				{
+					continue;
+				}
+				stats.Ahead++;
+			}
+			Function.Call(Hash.REQUEST_MODEL, model);
+			loading[model] = now;
+		}
+	}
+
+	public void ReleaseModel(int model)
+	{
+		if (!loading.ContainsKey(model))
+		{
+			Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, model);
+		}
+	}
+
+	private void ReleaseOldModels(int now)
+	{
+		List<int> list = new List<int>();
+		foreach (KeyValuePair<int, int> item in loading)
+		{
+			if (now - item.Value > 10000)
+			{
+				list.Add(item.Key);
+			}
+		}
+		foreach (int item2 in list)
+		{
+			loading.Remove(item2);
+			Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, item2);
 		}
 	}
 
@@ -1221,6 +1469,13 @@ public class WorldSync
 		pushing.Clear();
 		used.Clear();
 		sentPeds.Clear();
+		lastVehs.Clear();
 		shared = false;
+		density = 1f;
+		foreach (int key in loading.Keys)
+		{
+			Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, key);
+		}
+		loading.Clear();
 	}
 }

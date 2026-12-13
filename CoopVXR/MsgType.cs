@@ -14,5 +14,6 @@ public enum MsgType : byte
 	Handover = 14,
 	Adopted = 15,
 	Resync = 16,
-	Clock = 17
+	Clock = 17,
+	Models = 18
 }

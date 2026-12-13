@@ -6,7 +6,7 @@ using System.Net.Sockets;
 
 public class CoopSession
 {
-	public const byte Protocol = 115;
+	public const byte Protocol = 116;
 
 	private const ushort Magic = 22083;
 
@@ -31,6 +31,8 @@ public class CoopSession
 	private int lastHello;
 
 	public const int MaxPacket = 1100;
+
+	public const int MaxModels = 96;
 
 	public bool IsHost { get; private set; }
 
@@ -187,9 +189,9 @@ public class CoopSession
 					SendTo(Reject("Session is full."), from);
 					return;
 				}
-				if (m.Amount != 115)
+				if (m.Amount != 116)
 				{
-					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)115 + ")."), from);
+					SendTo(Reject("Different mod version (" + m.Amount + " vs " + (byte)116 + ")."), from);
 					return;
 				}
 				bool flag = !Connected;
@@ -300,7 +302,7 @@ public class CoopSession
 	{
 		MemoryStream ms;
 		BinaryWriter binaryWriter = Begin(MsgType.Hello, out ms);
-		binaryWriter.Write((short)115);
+		binaryWriter.Write((short)116);
 		binaryWriter.Write(LocalName ?? string.Empty);
 		return ms.ToArray();
 	}
@@ -453,6 +455,19 @@ public class CoopSession
 		return ms.ToArray();
 	}
 
+	public static byte[] ModelsPacket(List<int> models)
+	{
+		MemoryStream ms;
+		BinaryWriter binaryWriter = Begin(MsgType.Models, out ms);
+		int num = Math.Min(models.Count, 96);
+		binaryWriter.Write((byte)num);
+		for (int i = 0; i < num; i++)
+		{
+			binaryWriter.Write(models[i]);
+		}
+		return ms.ToArray();
+	}
+
 	public static byte[] ClockPacket(int hour, int minute, int second, uint weather1, uint weather2, float mix)
 	{
 		MemoryStream ms;
@@ -501,15 +516,15 @@ public class CoopSession
 				break;
 			case MsgType.Entities:
 			{
-				int num2 = binaryReader.ReadByte();
 				int num3 = binaryReader.ReadByte();
-				msg2.Peds = new List<PedRec>(num2);
-				msg2.Vehs = new List<VehRec>(num3);
-				for (int i = 0; i < num2; i++)
+				int num4 = binaryReader.ReadByte();
+				msg2.Peds = new List<PedRec>(num3);
+				msg2.Vehs = new List<VehRec>(num4);
+				for (int j = 0; j < num3; j++)
 				{
 					msg2.Peds.Add(PedRec.Read(binaryReader));
 				}
-				for (int j = 0; j < num3; j++)
+				for (int k = 0; k < num4; k++)
 				{
 					msg2.Vehs.Add(VehRec.Read(binaryReader));
 				}
@@ -528,9 +543,9 @@ public class CoopSession
 			case MsgType.Relay:
 			{
 				msg2.Channel = binaryReader.ReadString();
-				int num = binaryReader.ReadUInt16();
-				msg2.Data = binaryReader.ReadBytes(num);
-				if (msg2.Data.Length != num)
+				int num2 = binaryReader.ReadUInt16();
+				msg2.Data = binaryReader.ReadBytes(num2);
+				if (msg2.Data.Length != num2)
 				{
 					return null;
 				}
@@ -555,6 +570,16 @@ public class CoopSession
 				msg2.Id = binaryReader.ReadInt32();
 				msg2.NewId = binaryReader.ReadInt32();
 				break;
+			case MsgType.Models:
+			{
+				int num = binaryReader.ReadByte();
+				msg2.Models = new List<int>(num);
+				for (int i = 0; i < num; i++)
+				{
+					msg2.Models.Add(binaryReader.ReadInt32());
+				}
+				break;
+			}
 			case MsgType.Clock:
 				msg2.Hour = binaryReader.ReadByte();
 				msg2.Minute = binaryReader.ReadByte();

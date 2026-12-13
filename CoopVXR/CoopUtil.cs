@@ -358,6 +358,11 @@ public static class CoopUtil
 		return true;
 	}
 
+	public static bool OnScreen(Vector3 p, float r)
+	{
+		return Function.Call<bool>(Hash.IS_SPHERE_VISIBLE, p.X, p.Y, p.Z, r);
+	}
+
 	public static int FreeSeat(int veh, bool orDriver)
 	{
 		int num = Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, veh);

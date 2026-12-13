@@ -47,4 +47,6 @@ public class Msg
 	public List<PedRec> Peds;
 
 	public List<VehRec> Vehs;
+
+	public List<int> Models;
 }

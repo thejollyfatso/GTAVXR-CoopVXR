@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.4";
+	public const string Version = "v2.5.1";
 
 	private const int SendEveryMs = 50;
 
@@ -143,7 +143,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.4, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.5.1, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -624,6 +624,9 @@ public class CoopScript : Script
 				{
 					ApplyClock(item);
 				}
+				break;
+			case MsgType.Models:
+				world.OnModels(item, now);
 				break;
 			}
 		}
