@@ -33,6 +33,10 @@ public class Remote
 
 	private int dentAt;
 
+	private int pedalAt;
+
+	private int pedalAction;
+
 	private int veh;
 
 	private int vehModel;
@@ -66,6 +70,28 @@ public class Remote
 	private readonly float[] handL = new float[7];
 
 	private readonly float[] handR = new float[7];
+
+	private readonly float[] head = new float[7];
+
+	private bool hasHead;
+
+	private int headFwd = -1;
+
+	private int spawnedAt;
+
+	private float headSign = 1f;
+
+	private const int IkHead = 1;
+
+	private const float LookMetres = 2f;
+
+	private readonly Dictionary<int, int> projs = new Dictionary<int, int>();
+
+	private readonly HashSet<ushort> boomsSeen = new HashSet<ushort>();
+
+	private readonly Queue<ushort> boomsOrder = new Queue<ushort>();
+
+	private bool vehExploded;
 
 	private int waypoint;
 
@@ -111,6 +137,90 @@ public class Remote
 		{
 			snaps.RemoveAt(0);
 		}
+		foreach (BoomRec boom in s.Booms)
+		{
+			Boom(boom);
+		}
+	}
+
+	private void Boom(BoomRec b)
+	{
+		if (!boomsSeen.Contains(b.Id))
+		{
+			boomsSeen.Add(b.Id);
+			boomsOrder.Enqueue(b.Id);
+			while (boomsOrder.Count > 64)
+			{
+				boomsSeen.Remove(boomsOrder.Dequeue());
+			}
+			Function.Call(Hash.ADD_EXPLOSION, b.X, b.Y, b.Z, (int)b.Type, 1f, true, false, 0f, true);
+			CoopUtil.Log("their explosion: type " + b.Type + " at " + CoopUtil.Fmt(new Vector3(b.X, b.Y, b.Z)));
+		}
+	}
+
+	private void UpdateProjectiles(int now)
+	{
+		Snap snap = snaps[snaps.Count - 1];
+		float num = (float)Math.Min(Math.Max(now - snap.At, 0), 300) / 1000f;
+		HashSet<int> hashSet = new HashSet<int>();
+		foreach (ProjRec proj in snap.S.Projs)
+		{
+			hashSet.Add(proj.Id);
+			if (!projs.TryGetValue(proj.Id, out var value) || !CoopUtil.Exists(value))
+			{
+				value = MakeProjectile(proj);
+				if (value == 0)
+				{
+					continue;
+				}
+				projs[proj.Id] = value;
+			}
+			Vector3 vector = new Vector3(proj.Px, proj.Py, proj.Pz) + new Vector3(proj.Vx, proj.Vy, proj.Vz) * num;
+			Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, value, vector.X, vector.Y, vector.Z, false, false, false);
+			Function.Call(Hash.SET_ENTITY_ROTATION, value, proj.Rx, proj.Ry, proj.Rz, 2, true);
+		}
+		foreach (int item in new List<int>(projs.Keys))
+		{
+			if (!hashSet.Contains(item))
+			{
+				CoopUtil.DeleteEntity(projs[item]);
+				projs.Remove(item);
+			}
+		}
+	}
+
+	private static int MakeProjectile(ProjRec p)
+	{
+		if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, p.Model))
+		{
+			return 0;
+		}
+		Function.Call(Hash.REQUEST_MODEL, p.Model);
+		if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, p.Model))
+		{
+			return 0;
+		}
+		int num = Function.Call<int>(Hash.CREATE_OBJECT, p.Model, p.Px, p.Py, p.Pz, false, false, false);
+		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, p.Model);
+		if (num == 0)
+		{
+			return 0;
+		}
+		CoopUtil.Puppets.Add(num);
+		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, num, true, true);
+		Function.Call(Hash.SET_ENTITY_COLLISION, num, false, false);
+		Function.Call(Hash.FREEZE_ENTITY_POSITION, num, true);
+		return num;
+	}
+
+	private void ClearProjectiles()
+	{
+		foreach (int value in projs.Values)
+		{
+			CoopUtil.Puppets.Remove(value);
+			CoopUtil.DeleteEntity(value);
+		}
+		projs.Clear();
 	}
 
 	private void Sample(int t, out Vector3 pos, out Vector3 vel, out float heading, out Vector3 vpos, out Vector3 vrot, out Vector3 vvel)
@@ -177,11 +287,15 @@ public class Remote
 		{
 			Array.Copy(snap.S.HandL, handL, 7);
 			Array.Copy(snap.S.HandR, handR, 7);
+			Array.Copy(snap.S.Head, head, 7);
+			hasHead = snap.S.Head[6] != 0f || snap.S.Head[3] != 0f;
 			return true;
 		}
 		float k = Math.Max(0f, Math.Min(1f, (float)(t - snap.At) / (float)(snap2.At - snap.At)));
 		Hands.Blend(snap.S.HandL, snap2.S.HandL, k, handL);
 		Hands.Blend(snap.S.HandR, snap2.S.HandR, k, handR);
+		Hands.Blend(snap.S.Head, snap2.S.Head, k, head);
+		hasHead = snap.S.Head[6] != 0f || snap.S.Head[3] != 0f;
 		return true;
 	}
 
@@ -235,6 +349,14 @@ public class Remote
 		{
 			return;
 		}
+		try
+		{
+			UpdateProjectiles(now);
+		}
+		catch (Exception ex)
+		{
+			CoopUtil.Log("projectiles error: " + ex.GetType().Name + ": " + ex.Message);
+		}
 		Sample(now - 100, out var pos, out var vel, out var heading, out var vpos, out var vrot, out var vvel);
 		if (ped != 0 && (!CoopUtil.Exists(ped) || pedModel != latest.Model))
 		{
@@ -271,17 +393,17 @@ public class Remote
 		{
 			GuideEntry();
 		}
-		catch (Exception ex)
+		catch (Exception ex2)
 		{
-			CoopUtil.Log("entry guide error: " + ex.GetType().Name + ": " + ex.Message);
+			CoopUtil.Log("entry guide error: " + ex2.GetType().Name + ": " + ex2.Message);
 		}
 		try
 		{
 			UpdateHands(now, pos);
 		}
-		catch (Exception ex2)
+		catch (Exception ex3)
 		{
-			CoopUtil.Log("puppet hands error: " + ex2.GetType().Name + ": " + ex2.Message);
+			CoopUtil.Log("puppet hands error: " + ex3.GetType().Name + ": " + ex3.Message);
 		}
 		bool flag = !latest.Has(16) && ShownAt(now - 100).Freefall;
 		if (!flag)
@@ -347,8 +469,11 @@ public class Remote
 			{
 				MakeTargets(near);
 			}
+			Vector3 vector = Hands.Lag(ped);
 			HandFrame f = Hands.FromBody(ped, handL);
 			HandFrame f2 = Hands.FromBody(ped, handR);
+			f.O += vector;
+			f2.O += vector;
 			Hands.Reach(ped, 3, targetL, f);
 			Hands.Reach(ped, 4, targetR, f2);
 			if (!handsLogged)
@@ -356,7 +481,50 @@ public class Remote
 				handsLogged = true;
 				CoopUtil.Log("puppet hands: following the other player's controllers");
 			}
+			if (hasHead)
+			{
+				UpdateHead(now, vector);
+			}
 		}
+	}
+
+	private void UpdateHead(int now, Vector3 lag)
+	{
+		if (headFwd < 0)
+		{
+			if (now - spawnedAt < 500)
+			{
+				return;
+			}
+			HandFrame f = Hands.BoneFrame(ped, 31086);
+			Vector3 right = Function.Call<Vector3>(Hash.GET_ENTITY_FORWARD_VECTOR, ped);
+			float num = -1f;
+			for (int i = 0; i < 3; i++)
+			{
+				float num2 = Vector3.Dot(Axis(f, i), right);
+				if (Math.Abs(num2) > num)
+				{
+					num = Math.Abs(num2);
+					headFwd = i;
+					headSign = ((!(num2 < 0f)) ? 1f : (-1f));
+				}
+			}
+			CoopUtil.Log("puppet head: forward axis " + ((!(headSign < 0f)) ? "+" : "-") + "xyz"[headFwd]);
+		}
+		HandFrame f2 = HandFrame.FromQuaternion(head[3], head[4], head[5], head[6]);
+		Vector3 vector = new Vector3(head[0], head[1], head[2]) + Axis(f2, headFwd) * headSign * 2f;
+		Vector3 vector2 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, ped, vector.X, vector.Y, vector.Z) + lag;
+		Function.Call(Hash.SET_IK_TARGET, ped, 1, 0, -1, vector2.X, vector2.Y, vector2.Z, 0, 0, 200);
+	}
+
+	private static Vector3 Axis(HandFrame f, int i)
+	{
+		return i switch
+		{
+			0 => f.X, 
+			1 => f.Y, 
+			_ => f.Z, 
+		};
 	}
 
 	private void MakeTargets(Vector3 at)
@@ -456,6 +624,9 @@ public class Remote
 		Function.Call(Hash.SET_ENTITY_MAX_HEALTH, ped, 5000);
 		Function.Call(Hash.SET_ENTITY_HEALTH, ped, 5000, 0, 0);
 		Function.Call(Hash.SET_PED_CAN_ARM_IK, ped, true);
+		Function.Call(Hash.SET_PED_CAN_HEAD_IK, ped, true);
+		headFwd = -1;
+		spawnedAt = Game.GameTime;
 		Function.Call(Hash.SET_PED_CAN_BE_TARGETTED_BY_PLAYER, ped, Game.Player.Handle, false);
 		Function.Call(Hash.SET_PED_RELATIONSHIP_GROUP_HASH, ped, CoopUtil.PeerGroup());
 		blip = Function.Call<int>(Hash.ADD_BLIP_FOR_ENTITY, ped);
@@ -707,21 +878,31 @@ public class Remote
 			taskMode = 0;
 		}
 		CoopUtil.RemoteDrivenVeh = veh;
+		bool flag = (s.VFlags & 0x20) != 0;
+		if (flag && !vehExploded && !CoopUtil.Dead(veh))
+		{
+			Function.Call(Hash.EXPLODE_VEHICLE, veh, true, false);
+		}
+		vehExploded = flag;
 		if (CoopUtil.Occupant(veh, -1) != Game.Player.Character.Handle)
 		{
 			CoopUtil.FollowVehicle(veh, vpos, vrot, vvel);
 			CoopUtil.ApplyDamage(veh, s.Dmg, ref dentAt);
-			bool flag = (s.VFlags & 1) != 0;
-			if (flag != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
+			bool flag2 = (s.VFlags & 1) != 0;
+			if (flag2 != Function.Call<bool>(Hash.GET_IS_VEHICLE_ENGINE_RUNNING, veh))
 			{
-				Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, flag, true, true);
+				Function.Call(Hash.SET_VEHICLE_ENGINE_ON, veh, flag2, true, true);
 			}
-			bool flag2 = (s.VFlags & 2) != 0;
-			if (flag2 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, veh))
+			bool flag3 = (s.VFlags & 2) != 0;
+			if (flag3 != Function.Call<bool>(Hash.IS_VEHICLE_SIREN_ON, veh))
 			{
-				Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag2);
+				Function.Call(Hash.SET_VEHICLE_SIREN, veh, flag3);
 			}
 			CoopUtil.Horn(veh, (s.VFlags & 4) != 0);
+			if (s.Seat == -1)
+			{
+				CoopUtil.Pedals(ped, veh, s.VFlags, ref pedalAt, ref pedalAction);
+			}
 		}
 	}
 
@@ -749,6 +930,7 @@ public class Remote
 				CoopUtil.FollowVehicle(vehId, vpos, vrot, vvel);
 				CoopUtil.ApplyDamage(vehId, s.Dmg, ref dentAt);
 				CoopUtil.Horn(vehId, (s.VFlags & 4) != 0);
+				CoopUtil.Pedals(ped, vehId, s.VFlags, ref pedalAt, ref pedalAction);
 			}
 		}
 	}
@@ -793,6 +975,7 @@ public class Remote
 	public void Delete()
 	{
 		DeletePed();
+		ClearProjectiles();
 		CoopUtil.RemoveBlip(ref waypoint);
 		veh = 0;
 		VehicleId = 0;

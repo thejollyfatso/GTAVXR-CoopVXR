@@ -45,6 +45,16 @@ public static class CoopUtil
 
 	private static readonly int HornHeld = Joaat("HELDDOWN");
 
+	public const float PedalOn = 0.2f;
+
+	private const int GasAction = 23;
+
+	private const int BrakeAction = 27;
+
+	private const int PedalMs = 500;
+
+	private const int PedalRefreshMs = 300;
+
 	public const int FadeMs = 600;
 
 	private static readonly string[] SeatBones = new string[9] { "seat_pside_f", "seat_dside_r", "seat_pside_r", "seat_dside_r1", "seat_pside_r1", "seat_dside_r2", "seat_pside_r2", "seat_dside_r3", "seat_pside_r3" };
@@ -313,6 +323,26 @@ public static class CoopUtil
 		if (on && !Function.Call<bool>(Hash.IS_HORN_ACTIVE, veh))
 		{
 			Function.Call(Hash.START_VEHICLE_HORN, veh, 250, HornHeld, false);
+		}
+	}
+
+	public static void Pedals(int driver, int veh, byte vflags, ref int at, ref int action)
+	{
+		bool flag = (vflags & 8) != 0;
+		bool flag2 = (vflags & 0x10) != 0;
+		int num = (flag2 ? 27 : (flag ? 23 : 0));
+		Function.Call(Hash.SET_VEHICLE_BRAKE_LIGHTS, veh, flag2);
+		if (num == 0 || Occupant(veh, -1) != driver)
+		{
+			action = 0;
+			return;
+		}
+		int gameTime = Game.GameTime;
+		if (num != action || gameTime - at >= 300)
+		{
+			Function.Call(Hash.TASK_VEHICLE_TEMP_ACTION, driver, veh, num, 500);
+			action = num;
+			at = gameTime;
 		}
 	}
 

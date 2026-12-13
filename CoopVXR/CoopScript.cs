@@ -17,7 +17,7 @@ public class CoopScript : Script
 		public int Kind;
 	}
 
-	public const string Version = "v2.3.2";
+	public const string Version = "v2.4";
 
 	private const int SendEveryMs = 50;
 
@@ -64,6 +64,8 @@ public class CoopScript : Script
 	private bool clockLogged;
 
 	private const int BarrelFlags = 287;
+
+	private readonly Throws throws = new Throws();
 
 	private readonly List<Contact> contacts = new List<Contact>();
 
@@ -141,7 +143,7 @@ public class CoopScript : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + contacts[i].Name + "' at " + contacts[i].Slot;
 		}
-		CoopUtil.Log("loaded v2.3.2, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
+		CoopUtil.Log("loaded v2.4, contacts " + text + ", amounts at " + payBase + "-" + (payBase + 8) + ", relay API " + 2);
 	}
 
 	private string Request(int kind)
@@ -702,7 +704,8 @@ public class CoopScript : Script
 		}
 		lastClip = num2;
 		clipWeapon = num;
-		if (flag)
+		throws.Update(handle, now);
+		if (flag && !Throws.IsProjectileWeapon(num))
 		{
 			if (!Barrel(handle, out var at))
 			{
@@ -883,6 +886,21 @@ public class CoopScript : Script
 					{
 						b2 |= 4;
 					}
+					if (CoopUtil.Dead(num2))
+					{
+						b2 |= 0x20;
+					}
+					if (playerState.Seat == -1)
+					{
+						if (Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, 0, 71) > 0.2f)
+						{
+							b2 |= 8;
+						}
+						if (Function.Call<float>(Hash.GET_DISABLED_CONTROL_NORMAL, 0, 72) > 0.2f)
+						{
+							b2 |= 0x10;
+						}
+					}
 					playerState.VFlags = b2;
 					playerState.Dmg = CoopUtil.ReadDamage(num2);
 				}
@@ -893,6 +911,7 @@ public class CoopScript : Script
 		{
 			Hands.Read(me, 18905, playerState.HandL);
 			Hands.Read(me, 57005, playerState.HandR);
+			Hands.Read(me, 31086, playerState.Head);
 			playerState.Hands = true;
 			if (!handsLogged)
 			{
@@ -900,6 +919,7 @@ public class CoopScript : Script
 				CoopUtil.Log("hands: sending yours (left " + Hands.Fmt(playerState.HandL) + ", right " + Hands.Fmt(playerState.HandR) + ")");
 			}
 		}
+		throws.Fill(playerState, now);
 		playerState.Flags = b;
 		return playerState;
 	}

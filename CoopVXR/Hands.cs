@@ -20,9 +20,15 @@ public static class Hands
 
 	private const string TargetModel = "prop_ecola_can";
 
+	public static Vector3 Lag(int ped)
+	{
+		return Function.Call<Vector3>(Hash.GET_ENTITY_VELOCITY, ped) * Function.Call<float>(Hash.GET_FRAME_TIME);
+	}
+
 	public static void Read(int ped, int bone, float[] dst)
 	{
 		HandFrame handFrame = BoneFrame(ped, bone);
+		handFrame.O += Lag(ped);
 		Vector3 vector = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS, ped, handFrame.O.X, handFrame.O.Y, handFrame.O.Z);
 		Vector3 x = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS, ped, handFrame.O.X + handFrame.X.X, handFrame.O.Y + handFrame.X.Y, handFrame.O.Z + handFrame.X.Z) - vector;
 		Vector3 y = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS, ped, handFrame.O.X + handFrame.Y.X, handFrame.O.Y + handFrame.Y.Y, handFrame.O.Z + handFrame.Y.Z) - vector;
@@ -118,7 +124,7 @@ public static class Hands
 		}
 	}
 
-	private static HandFrame BoneFrame(int ped, int bone)
+	public static HandFrame BoneFrame(int ped, int bone)
 	{
 		Vector3 vector = Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, bone, 0f, 0f, 0f);
 		Vector3 x = Function.Call<Vector3>(Hash.GET_PED_BONE_COORDS, ped, bone, 0.1f, 0f, 0f) - vector;

@@ -229,23 +229,24 @@ public class WorldSync
 			bool flag = (rec.Flags & 1) != 0;
 			bool flag2 = (rec.Flags & 2) != 0;
 			int num2 = (flag2 ? world.VehicleFor(rec) : 0);
+			if (!flag2 && rec != twinChecked)
+			{
+				twinChecked = rec;
+				bool flag3 = twin;
+				twin = world.HasTwin(rec.Model, vector2, vehicle: false);
+				if (twin && !flag3)
+				{
+					CoopUtil.Log("their ped " + id + " has a twin here: " + ((Handle == 0) ? "not copied" : "copy removed"));
+				}
+			}
+			if (!flag2 && twin)
+			{
+				Delete();
+				return;
+			}
 			if (Handle == 0)
 			{
-				if (flag)
-				{
-					return;
-				}
-				if (!flag2 && rec != twinChecked)
-				{
-					twinChecked = rec;
-					bool flag3 = twin;
-					twin = world.HasTwin(rec.Model, vector2, vehicle: false);
-					if (twin && !flag3)
-					{
-						CoopUtil.Log("their ped " + id + " has a twin here: not copied");
-					}
-				}
-				if ((!flag2 && twin) || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
+				if (flag || (flag2 && (num2 == 0 || !Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, num2, (int)rec.Seat, false))) || !Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, rec.Model))
 				{
 					return;
 				}

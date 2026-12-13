@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 
 public class PlayerState
@@ -23,6 +25,12 @@ public class PlayerState
 	public const byte VSiren = 2;
 
 	public const byte VHorn = 4;
+
+	public const byte VGas = 8;
+
+	public const byte VBrake = 16;
+
+	public const byte VDead = 32;
 
 	public int Time;
 
@@ -110,6 +118,16 @@ public class PlayerState
 
 	public float[] HandR = new float[7];
 
+	public float[] Head = new float[7];
+
+	public List<ProjRec> Projs = new List<ProjRec>();
+
+	public List<BoomRec> Booms = new List<BoomRec>();
+
+	public const int MaxProjs = 12;
+
+	public const int MaxBooms = 8;
+
 	public bool Has(byte f)
 	{
 		return (Flags & f) != 0;
@@ -156,6 +174,22 @@ public class PlayerState
 			{
 				w.Write(HandR[l]);
 			}
+			for (int m = 0; m < 7; m++)
+			{
+				w.Write(Head[m]);
+			}
+		}
+		int num = Math.Min(Projs.Count, 12);
+		int num2 = Math.Min(Booms.Count, 8);
+		w.Write((byte)num);
+		for (int n = 0; n < num; n++)
+		{
+			Projs[n].Write(w);
+		}
+		w.Write((byte)num2);
+		for (int num3 = 0; num3 < num2; num3++)
+		{
+			Booms[num3].Write(w);
 		}
 		if (Has(128))
 		{
@@ -228,6 +262,20 @@ public class PlayerState
 			{
 				playerState.HandR[l] = r.ReadSingle();
 			}
+			for (int m = 0; m < 7; m++)
+			{
+				playerState.Head[m] = r.ReadSingle();
+			}
+		}
+		int num = r.ReadByte();
+		for (int n = 0; n < num; n++)
+		{
+			playerState.Projs.Add(ProjRec.Read(r));
+		}
+		int num2 = r.ReadByte();
+		for (int num3 = 0; num3 < num2; num3++)
+		{
+			playerState.Booms.Add(BoomRec.Read(r));
 		}
 		if (playerState.Has(128))
 		{
